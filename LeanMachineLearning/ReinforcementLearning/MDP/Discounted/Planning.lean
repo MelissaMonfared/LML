@@ -56,13 +56,13 @@ structure StationaryPolicy (S A : Type*) [Fintype A] where
   nonneg : ∀ s a, 0 ≤ prob s a
   sum_eq_one : ∀ s, ∑ a, prob s a = 1
 
-variable {S A : Type*} [Fintype S] [Fintype A] [DecidableEq A] [Nonempty A]
+variable {S A : Type*} [Fintype S] [Fintype A] [Nonempty A]
 
 /-- The probability vector of the deterministic choice `d`. -/
-def detProb (d : S → A) (s : S) (a : A) : ℝ := if a = d s then 1 else 0
+def detProb [DecidableEq A] (d : S → A) (s : S) (a : A) : ℝ := if a = d s then 1 else 0
 
 /-- **D2.** A deterministic policy, seen as a stationary policy. -/
-def StationaryPolicy.ofDet (d : S → A) : StationaryPolicy S A where
+def StationaryPolicy.ofDet [DecidableEq A] (d : S → A) : StationaryPolicy S A where
   prob := detProb d
   nonneg s a := by
     unfold detProb
@@ -111,15 +111,18 @@ end FiniteMDP
 
 /-! ## Facts about greedy actions (support for D5) -/
 
+omit [Fintype S] in
 /-- Every action is at most the max. -/
 theorem le_maxQ (Q : S → A → ℝ) (s : S) (a : A) : Q s a ≤ maxQ Q s :=
   Finset.le_sup' (Q s) (Finset.mem_univ a)
 
+omit [Fintype S] in
 /-- The greedy action beats every action. -/
 theorem le_greedy (Q : S → A → ℝ) (s : S) (a : A) : Q s a ≤ Q s (greedy Q s) :=
   (Finset.exists_max_image Finset.univ (Q s) Finset.univ_nonempty).choose_spec.2 a
     (Finset.mem_univ a)
 
+omit [Fintype S] in
 /-- The greedy action attains the max. -/
 theorem maxQ_eq_greedy (Q : S → A → ℝ) (s : S) : maxQ Q s = Q s (greedy Q s) := by
   apply le_antisymm
@@ -129,6 +132,7 @@ theorem maxQ_eq_greedy (Q : S → A → ℝ) (s : S) : maxQ Q s = Q s (greedy Q 
     exact le_greedy Q s a
   · exact le_maxQ Q s (greedy Q s)
 
+omit [Fintype S] in
 /-- A policy average is at most the max. -/
 theorem StationaryPolicy.avg_le_maxQ (π : StationaryPolicy S A) (Q : S → A → ℝ) (s : S) :
     π.avg Q s ≤ maxQ Q s := by
@@ -194,6 +198,7 @@ theorem sup'_le_sup'_add_norm {X : Type*} [Fintype X] [Nonempty X] (f g : X → 
     Finset.le_sup' g (Finset.mem_univ x)
   linarith
 
+omit [Fintype S] in
 /-- **L2.** The max over actions is 1-Lipschitz. Inside the proof of book Lemma 1.10. -/
 theorem abs_maxQ_sub_maxQ_le (Q Q' : S → A → ℝ) (s : S) :
     |maxQ Q s - maxQ Q' s| ≤ ‖Q s - Q' s‖ := by
@@ -212,6 +217,7 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
+omit [Fintype A] in
 /-- The discount factor is nonnegative as a real number. -/
 theorem gamma_nonneg : (0 : ℝ) ≤ M.γ := NNReal.coe_nonneg _
 
@@ -379,8 +385,9 @@ example : CompleteSpace (S → A → ℝ) := inferInstance
 
 /-! ## Step 4. Values of a policy (D6, L7, L8, L9) -/
 
+omit [Fintype S] in
 /-- The probabilities of a deterministic policy, by definition. -/
-theorem StationaryPolicy.ofDet_prob (d : S → A) (s : S) (a : A) :
+theorem StationaryPolicy.ofDet_prob [DecidableEq A] (d : S → A) (s : S) (a : A) :
     (StationaryPolicy.ofDet d).prob s a = if a = d s then 1 else 0 := rfl
 
 namespace FiniteMDP
@@ -434,7 +441,7 @@ theorem evalOpQ_qValue (π : StationaryPolicy S A) :
   rw [← M.value_eq_avg_qValue π]
 
 /-- **L7.** For a deterministic policy, the value is the Q-value of its own action. -/
-theorem value_ofDet (d : S → A) (s : S) :
+theorem value_ofDet [DecidableEq A] (d : S → A) (s : S) :
     M.value (StationaryPolicy.ofDet d) s = M.qValue (StationaryPolicy.ofDet d) s (d s) := by
   rw [M.value_eq_avg_qValue]
   simp [StationaryPolicy.avg, StationaryPolicy.ofDet_prob, ite_mul]
@@ -552,8 +559,9 @@ end FiniteMDP
 
 /-! ## Step 5. Optimality (D7, T1) -/
 
+omit [Fintype S] in
 /-- Averaging against a deterministic policy picks out the chosen action. -/
-theorem StationaryPolicy.avg_ofDet (d : S → A) (Q : S → A → ℝ) (s : S) :
+theorem StationaryPolicy.avg_ofDet [DecidableEq A] (d : S → A) (Q : S → A → ℝ) (s : S) :
     (StationaryPolicy.ofDet d).avg Q s = Q s (d s) := by
   simp [StationaryPolicy.avg, StationaryPolicy.ofDet_prob, ite_mul]
 
@@ -575,7 +583,7 @@ theorem optOp_optQ : M.optOp M.optQ = M.optQ :=
   M.contractingWith_optOp.fixedPoint_isFixedPt
 
 /-- Evaluating the greedy policy of `Q` against `Q` itself is one optimality step. -/
-theorem evalOpQ_greedy (Q : S → A → ℝ) :
+theorem evalOpQ_greedy [DecidableEq A] (Q : S → A → ℝ) :
     M.evalOpQ (StationaryPolicy.ofDet (greedy Q)) Q = M.optOp Q := by
   have h : ∀ s', (StationaryPolicy.ofDet (greedy Q)).avg Q s' = maxQ Q s' := fun s' => by
     rw [StationaryPolicy.avg_ofDet, maxQ_eq_greedy]
@@ -600,14 +608,16 @@ theorem evalOpQ_le_optOp (π : StationaryPolicy S A) (Q : S → A → ℝ) :
 
 /-- **T1 (i).** The greedy policy of `optQ` has Q-function `optQ`. Book Theorem 1.8,
 restricted to stationary policies. -/
-theorem qValue_optPolicy : M.qValue (StationaryPolicy.ofDet M.optPolicy) = M.optQ := by
+theorem qValue_optPolicy [DecidableEq A] :
+    M.qValue (StationaryPolicy.ofDet M.optPolicy) = M.optQ := by
   symm
   apply M.eq_qValue_of_evalOpQ_eq
   change M.evalOpQ (StationaryPolicy.ofDet (greedy M.optQ)) M.optQ = M.optQ
   rw [M.evalOpQ_greedy, M.optOp_optQ]
 
 /-- **T1 (i).** The same statement for values. -/
-theorem value_optPolicy : M.value (StationaryPolicy.ofDet M.optPolicy) = M.optV := by
+theorem value_optPolicy [DecidableEq A] :
+    M.value (StationaryPolicy.ofDet M.optPolicy) = M.optV := by
   funext s
   rw [M.value_ofDet, M.qValue_optPolicy]
   exact (maxQ_eq_greedy M.optQ s).symm
@@ -641,6 +651,7 @@ theorem eq_optQ_of_optOp_eq {Q : S → A → ℝ} (h : M.optOp Q = Q) : Q = M.op
 
 /-- The optimal Q-function obeys the same bound as every Q-function. -/
 theorem norm_optQ_le : ‖M.optQ‖ ≤ ‖M.r‖ / (1 - (M.γ : ℝ)) := by
+  classical
   rw [← M.qValue_optPolicy]
   exact M.norm_qValue_le _
 
@@ -681,7 +692,7 @@ theorem optV_le_optQ_greedy (Q : S → A → ℝ) (s : S) :
   linarith
 
 /-- One Bellman step links `optQ` and the value of the greedy policy at the greedy action. -/
-theorem optQ_greedy_sub_value (Q : S → A → ℝ) (s : S) :
+theorem optQ_greedy_sub_value [DecidableEq A] (Q : S → A → ℝ) (s : S) :
     M.optQ s (greedy Q s) - M.value (StationaryPolicy.ofDet (greedy Q)) s =
       (M.γ : ℝ) * ∑ s', M.P s (greedy Q s) s' *
         (M.optV s' - M.value (StationaryPolicy.ofDet (greedy Q)) s') := by
@@ -693,7 +704,7 @@ theorem optQ_greedy_sub_value (Q : S → A → ℝ) (s : S) :
   ring
 
 /-- **L10.** Error amplification for greedy policies. Book Lemma 1.11. -/
-theorem optV_sub_le_value_greedy (Q : S → A → ℝ) (s : S) :
+theorem optV_sub_le_value_greedy [DecidableEq A] (Q : S → A → ℝ) (s : S) :
     M.optV s - 2 * dist Q M.optQ / (1 - (M.γ : ℝ)) ≤
       M.value (StationaryPolicy.ofDet (greedy Q)) s := by
   have hγ1 : (M.γ : ℝ) < 1 := by exact_mod_cast M.γ_lt_one
@@ -756,7 +767,7 @@ theorem dist_valueIteration_le (k : ℕ) :
 
 /-- **T2.** Once `2 γ^k ‖r‖ ≤ (1 - γ)^2 ε`, the greedy policy of `valueIteration k` is
 `ε`-optimal. -/
-theorem value_greedy_valueIteration_ge_of_le {ε : ℝ} (k : ℕ)
+theorem value_greedy_valueIteration_ge_of_le [DecidableEq A] {ε : ℝ} (k : ℕ)
     (hk : 2 * (M.γ : ℝ) ^ k * ‖M.r‖ ≤ (1 - (M.γ : ℝ)) ^ 2 * ε) (s : S) :
     M.optV s - ε ≤ M.value (StationaryPolicy.ofDet (greedy (M.valueIteration k))) s := by
   have hγ1 : (M.γ : ℝ) < 1 := by exact_mod_cast M.γ_lt_one
@@ -777,7 +788,7 @@ theorem value_greedy_valueIteration_ge_of_le {ε : ℝ} (k : ℕ)
 /-- **T2.** The iteration count of the book. With
 `k ≥ log (2 ‖r‖ / ((1 - γ)^2 ε)) / (1 - γ)`, the greedy policy of `valueIteration k`
 is `ε`-optimal. -/
-theorem value_greedy_valueIteration_ge {ε : ℝ} (hε : 0 < ε) (k : ℕ)
+theorem value_greedy_valueIteration_ge [DecidableEq A] {ε : ℝ} (hε : 0 < ε) (k : ℕ)
     (hk : Real.log (2 * ‖M.r‖ / ((1 - (M.γ : ℝ)) ^ 2 * ε)) / (1 - (M.γ : ℝ)) ≤ (k : ℝ))
     (s : S) :
     M.optV s - ε ≤ M.value (StationaryPolicy.ofDet (greedy (M.valueIteration k))) s := by
@@ -823,12 +834,12 @@ namespace FiniteMDP
 variable (M : FiniteMDP S A)
 
 /-- One step of policy iteration, the greedy policy of the current Q-function. -/
-def piStep (d : S → A) : S → A := greedy (M.qValue (StationaryPolicy.ofDet d))
+def piStep [DecidableEq A] (d : S → A) : S → A := greedy (M.qValue (StationaryPolicy.ofDet d))
 
 /-- Policy iteration started from `d₀`. -/
-def policyIteration (d₀ : S → A) (k : ℕ) : S → A := M.piStep^[k] d₀
+def policyIteration [DecidableEq A] (d₀ : S → A) (k : ℕ) : S → A := M.piStep^[k] d₀
 
-theorem policyIteration_succ (d₀ : S → A) (k : ℕ) :
+theorem policyIteration_succ [DecidableEq A] (d₀ : S → A) (k : ℕ) :
     M.policyIteration d₀ (k + 1) = M.piStep (M.policyIteration d₀ k) := by
   unfold policyIteration
   rw [Function.iterate_succ_apply']
@@ -841,7 +852,7 @@ theorem qValue_le_optOp_qValue (π : StationaryPolicy S A) :
 
 /-- **L11.** The improved policy is at least one optimality step better. The proof uses the
 comparison principle L6. -/
-theorem optOp_qValue_le_qValue_piStep (d : S → A) :
+theorem optOp_qValue_le_qValue_piStep [DecidableEq A] (d : S → A) :
     M.optOp (M.qValue (StationaryPolicy.ofDet d)) ≤
       M.qValue (StationaryPolicy.ofDet (M.piStep d)) := by
   have hT : M.evalOpQ (StationaryPolicy.ofDet (M.piStep d)) (M.qValue (StationaryPolicy.ofDet d)) =
@@ -868,7 +879,7 @@ theorem optOp_qValue_le_qValue_piStep (d : S → A) :
 
 /-- **T3.** Each round of policy iteration shrinks the gap to `optQ` by `γ`.
 Book Lemma 1.13, part 2. -/
-theorem dist_policyIteration_succ_le (d₀ : S → A) (k : ℕ) :
+theorem dist_policyIteration_succ_le [DecidableEq A] (d₀ : S → A) (k : ℕ) :
     dist M.optQ (M.qValue (StationaryPolicy.ofDet (M.policyIteration d₀ (k + 1)))) ≤
       (M.γ : ℝ) * dist M.optQ (M.qValue (StationaryPolicy.ofDet (M.policyIteration d₀ k))) := by
   rw [M.policyIteration_succ]
@@ -891,7 +902,7 @@ theorem dist_policyIteration_succ_le (d₀ : S → A) (k : ℕ) :
   linarith
 
 /-- **T3.** Policy iteration converges geometrically. Book Theorem 1.14. -/
-theorem dist_policyIteration_le (d₀ : S → A) (k : ℕ) :
+theorem dist_policyIteration_le [DecidableEq A] (d₀ : S → A) (k : ℕ) :
     dist M.optQ (M.qValue (StationaryPolicy.ofDet (M.policyIteration d₀ k))) ≤
       2 * (M.γ : ℝ) ^ k * ‖M.r‖ / (1 - (M.γ : ℝ)) := by
   induction k with
@@ -982,7 +993,7 @@ theorem value_le_value_of_avg_advantage_nonneg {π π' : StationaryPolicy S A}
   linarith
 
 /-- **L13.** The greedy policy of `qValue π` improves on `π`. -/
-theorem value_le_value_greedy (π : StationaryPolicy S A) :
+theorem value_le_value_greedy [DecidableEq A] (π : StationaryPolicy S A) :
     M.value π ≤ M.value (StationaryPolicy.ofDet (greedy (M.qValue π))) := by
   apply M.value_le_value_of_avg_advantage_nonneg
   intro s
@@ -1079,7 +1090,7 @@ theorem norm_qValue_sub_qValue_le (M' : FiniteMDP S A) (hr : M'.r = M.r) (hγ : 
 
 /-- **L15.** Planning in a perturbed model, optimal Q-functions. Book Proposition 2.1, third
 bullet. Accuracy is only needed for the two optimal policies. -/
-theorem dist_optQ_le_of_dist_le (M' : FiniteMDP S A) {ε : ℝ}
+theorem dist_optQ_le_of_dist_le [DecidableEq A] (M' : FiniteMDP S A) {ε : ℝ}
     (h₁ : dist (M.qValue (StationaryPolicy.ofDet M.optPolicy))
       (M'.qValue (StationaryPolicy.ofDet M.optPolicy)) ≤ ε)
     (h₂ : dist (M.qValue (StationaryPolicy.ofDet M'.optPolicy))
@@ -1106,7 +1117,7 @@ theorem dist_optQ_le_of_dist_le (M' : FiniteMDP S A) {ε : ℝ}
   · linarith [hd2.2]
 
 /-- **L15.** The optimal policy of `M'` is `2 ε`-optimal in `M`. -/
-theorem dist_optQ_qValue_le_of_dist_le (M' : FiniteMDP S A) {ε : ℝ}
+theorem dist_optQ_qValue_le_of_dist_le [DecidableEq A] (M' : FiniteMDP S A) {ε : ℝ}
     (h₁ : dist (M.qValue (StationaryPolicy.ofDet M.optPolicy))
       (M'.qValue (StationaryPolicy.ofDet M.optPolicy)) ≤ ε)
     (h₂ : dist (M.qValue (StationaryPolicy.ofDet M'.optPolicy))
@@ -1124,11 +1135,6 @@ theorem dist_optQ_qValue_le_of_dist_le (M' : FiniteMDP S A) {ε : ℝ}
 end FiniteMDP
 
 /-! End of step 9. All 26 nodes of priority 1 are proved. -/
-
-
-
-
-
 
 
 

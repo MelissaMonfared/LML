@@ -26,11 +26,12 @@ noncomputable section
 
 namespace Learning
 
-variable {S A : Type*} [Fintype S] [Fintype A] [DecidableEq A] [Nonempty A] [DecidableEq S]
+variable {S A : Type*} [Fintype S] [Fintype A] [Nonempty A] [DecidableEq S]
 
 /-- The reward that pays one in state `s` and nothing elsewhere, whatever the action. -/
 def stateIndicator (s : S) : S → A → ℝ := fun s' _ => if s' = s then 1 else 0
 
+omit [Fintype S] in
 /-- Averaging the indicator reward of `s` under any policy gives the indicator of `s`. -/
 theorem avg_stateIndicator (π : StationaryPolicy S A) (s s₀ : S) :
     π.avg (stateIndicator s) s₀ = if s₀ = s then 1 else 0 := by
@@ -101,6 +102,7 @@ theorem startValue_eq (μ : S → ℝ) (π : StationaryPolicy S A) :
   refine Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun s₀ _ => ?_
   ring
 
+omit [DecidableEq S] in
 /-- A constant reward `c` has value `c / (1 - γ)` from every state. -/
 theorem value_withReward_const (c : ℝ) (π : StationaryPolicy S A) :
     (M.withReward (fun _ _ => c)).value π = fun _ => c / (1 - (M.γ : ℝ)) := by
@@ -216,6 +218,7 @@ theorem startValue_sub_startValue (μ : S → ℝ) (π π' : StationaryPolicy S 
   rw [hstart, (M.withReward (M.advantage π')).startValue_eq μ π, M.occupancy_withReward]
   rfl
 
+omit [DecidableEq S] in
 /-- Averaging the advantage of `π` under `π'` only sees the difference of the two policies. -/
 theorem avg_advantage_eq (π π' : StationaryPolicy S A) (s : S) :
     π'.avg (M.advantage π) s = ∑ a, (π'.prob s a - π.prob s a) * M.qValue π s a := by
@@ -225,6 +228,7 @@ theorem avg_advantage_eq (π π' : StationaryPolicy S A) (s : S) :
     ← Finset.sum_mul, π'.sum_eq_one s, one_mul]
   rw [hV]
 
+omit [DecidableEq S] in
 /-- A sharper form of L9. The value is bounded by the reward averaged by the policy. -/
 theorem norm_value_le_rewardPi (π : StationaryPolicy S A) :
     ‖M.value π‖ ≤ ‖M.rewardPi π‖ / (1 - (M.γ : ℝ)) := by
@@ -252,6 +256,7 @@ theorem norm_value_le_rewardPi (π : StationaryPolicy S A) :
   rw [le_div_iff₀ (by linarith)]
   linarith
 
+omit [DecidableEq S] in
 /-- **L16.** Values move continuously with the policy. If the action distributions of `π`
 and `π'` differ by at most `δ` in l1 at every state, the values differ by at most
 `‖r‖ δ / (1 - γ)²`. Not in the book. It replaces the book's assumption, at the start of
@@ -303,6 +308,7 @@ end FiniteMDP
 
 open Filter Topology
 
+omit [DecidableEq S] in
 /-- The l1 distance between two policies at one state is at most their total l1 distance
 over all states. -/
 theorem StationaryPolicy.sum_abs_sub_le_sum_sum (π π' : StationaryPolicy S A) (s : S) :
@@ -314,6 +320,7 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
+omit [DecidableEq S] in
 /-- Values are continuous in the policy. If the action probabilities of a family of policies
 converge to those of `π₀`, the values converge to the values of `π₀`. This follows from L16,
 and works for any kind of limit, sequences and `t → t₀` alike. -/
@@ -365,6 +372,7 @@ end FiniteMDP
 
 /-! ## Step 3, part 2. The policy gradient theorem (T5) -/
 
+omit [Fintype S] [DecidableEq S] in
 /-- When the action probabilities are positive, the derivative of `π(a | s)` is `π(a | s)`
 times the derivative of `log π(a | s)`. This turns T5 into the book's `∇ log π` form. -/
 theorem prob_mul_deriv_log (π : ℝ → StationaryPolicy S A) (g : S → A → ℝ) (t₀ : ℝ)
@@ -483,6 +491,7 @@ end FiniteMDP
 def softmaxProb (θ : S → A → ℝ) (s : S) (a : A) : ℝ :=
   Real.exp (θ s a) / ∑ b, Real.exp (θ s b)
 
+omit [Fintype S] [DecidableEq S] in
 theorem softmaxProb_pos (θ : S → A → ℝ) (s : S) (a : A) : 0 < softmaxProb θ s a := by
   unfold softmaxProb
   exact div_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty)
@@ -496,12 +505,14 @@ def StationaryPolicy.softmax (θ : S → A → ℝ) : StationaryPolicy S A where
     rw [← Finset.sum_div]
     exact div_self (Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty).ne'
 
+omit [Fintype S] [DecidableEq S] in
 /-- Along the path `θ + t e`, the softmax probabilities written with exponentials. -/
 theorem softmaxProb_add_smul (θ e : S → A → ℝ) (t : ℝ) (s : S) (a : A) :
     softmaxProb (θ + t • e) s a =
       Real.exp (θ s a + t * e s a) / ∑ b, Real.exp (θ s b + t * e s b) := by
   simp only [softmaxProb, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
 
+omit [Fintype S] [DecidableEq S] in
 /-- **L17.** The derivative of `log π_θ(a | s)` for the softmax policy along the path
 `θ + t e`, in any direction `e`. It is `e(s, a)` minus the softmax average of `e(s, ·)`. -/
 theorem hasDerivAt_log_softmaxProb (θ e : S → A → ℝ) (t₀ : ℝ) (s : S) (a : A) :
@@ -535,6 +546,7 @@ theorem hasDerivAt_log_softmaxProb (θ e : S → A → ℝ) (t₀ : ℝ) (s : S)
   rw [hfun]
   exact h
 
+omit [Fintype S] [DecidableEq S] in
 /-- **L17.** The derivative of the softmax probabilities along the path `θ + t e`. It is
 `π_θ(a | s)` times the derivative of its log, and it is the form that T6 puts into T5. -/
 theorem hasDerivAt_softmaxProb (θ e : S → A → ℝ) (t₀ : ℝ) (s : S) (a : A) :
@@ -551,10 +563,13 @@ theorem hasDerivAt_softmaxProb (θ e : S → A → ℝ) (t₀ : ℝ) (s : S) (a 
 
 /-- The indicator of the state-action pair `(s', a')`, the direction of the coordinate
 `θ(s', a')`. -/
-def pairIndicator (s' : S) (a' : A) : S → A → ℝ := fun s a => if s = s' ∧ a = a' then 1 else 0
+def pairIndicator [DecidableEq A] (s' : S) (a' : A) : S → A → ℝ :=
+  fun s a => if s = s' ∧ a = a' then 1 else 0
 
+omit [Fintype S] in
 /-- The softmax average of the indicator of `(s', a')` at the state `s`. -/
-theorem sum_softmaxProb_mul_pairIndicator (θ : S → A → ℝ) (s' : S) (a' : A) (s : S) :
+theorem sum_softmaxProb_mul_pairIndicator [DecidableEq A] (θ : S → A → ℝ) (s' : S) (a' : A)
+    (s : S) :
     ∑ b, softmaxProb θ s b * pairIndicator s' a' s b =
       if s = s' then softmaxProb θ s a' else 0 := by
   by_cases hs : s = s'
@@ -562,9 +577,11 @@ theorem sum_softmaxProb_mul_pairIndicator (θ : S → A → ℝ) (s' : S) (a' : 
     simp [pairIndicator, mul_ite]
   · simp [pairIndicator, hs]
 
+omit [Fintype S] in
 /-- **L17.** The book's coordinate formula, Section 10.2. Moving only `θ(s', a')`, the
 derivative of `log π_θ(a | s)` is `1[s = s'] (1[a = a'] - π_θ(a' | s))`. -/
-theorem hasDerivAt_log_softmaxProb_coord (θ : S → A → ℝ) (s' : S) (a' : A) (s : S) (a : A) :
+theorem hasDerivAt_log_softmaxProb_coord [DecidableEq A] (θ : S → A → ℝ) (s' : S) (a' : A)
+    (s : S) (a : A) :
     HasDerivAt (fun t : ℝ => Real.log (softmaxProb (θ + t • pairIndicator s' a') s a))
       ((if s = s' then 1 else 0) * ((if a = a' then 1 else 0) - softmaxProb θ s a')) 0 := by
   have h := hasDerivAt_log_softmaxProb θ (pairIndicator s' a') 0 s a
@@ -579,9 +596,10 @@ theorem hasDerivAt_log_softmaxProb_coord (θ : S → A → ℝ) (s' : S) (a' : A
 
 /-! ## Step 5. The softmax policy gradient (T6) -/
 
+omit [Fintype S] in
 /-- Summing against the indicator of `(s', a')` picks out the action `a'`, and only at the
 state `s'`. -/
-theorem sum_mul_pairIndicator (w : A → ℝ) (s' : S) (a' : A) (s : S) :
+theorem sum_mul_pairIndicator [DecidableEq A] (w : A → ℝ) (s' : S) (a' : A) (s : S) :
     ∑ a, w a * pairIndicator s' a' s a = if s = s' then w a' else 0 := by
   by_cases hs : s = s'
   · subst hs
@@ -592,6 +610,7 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
+omit [DecidableEq S] in
 /-- The advantage of a policy averages to zero under that same policy. -/
 theorem avg_advantage_self (π : StationaryPolicy S A) (s : S) :
     π.avg (M.advantage π) s = 0 := by
@@ -600,7 +619,7 @@ theorem avg_advantage_self (π : StationaryPolicy S A) (s : S) :
 
 /-- The inner sum of T6 at one state. Only the state `s'` survives, with the term
 `π_θ(a' | s') A(s', a')`. -/
-theorem sum_softmax_deriv_mul_advantage (θ : S → A → ℝ) (s' : S) (a' : A) (s : S) :
+theorem sum_softmax_deriv_mul_advantage [DecidableEq A] (θ : S → A → ℝ) (s' : S) (a' : A) (s : S) :
     ∑ a, softmaxProb θ s a *
         (pairIndicator s' a' s a - if s = s' then softmaxProb θ s a' else 0) *
         M.advantage (StationaryPolicy.softmax θ) s a =
@@ -625,8 +644,8 @@ theorem sum_softmax_deriv_mul_advantage (θ : S → A → ℝ) (s' : S) (a' : A)
 /-- **T6.** The softmax policy gradient, book Lemma 10.2. Moving only `θ(s', a')`, the value
 from `μ` has derivative `d(s') π_θ(a' | s') A(s', a') / (1 - γ)`, where `d` is the occupancy
 of the softmax policy from `μ` and `A` is its advantage. -/
-theorem hasDerivAt_startValue_softmax [Nonempty S] (μ : S → ℝ) (θ : S → A → ℝ) (s' : S)
-    (a' : A) :
+theorem hasDerivAt_startValue_softmax [DecidableEq A] [Nonempty S] (μ : S → ℝ) (θ : S → A → ℝ)
+    (s' : S) (a' : A) :
     HasDerivAt
       (fun t : ℝ => M.startValue μ (StationaryPolicy.softmax (θ + t • pairIndicator s' a')))
       (M.occupancy μ (StationaryPolicy.softmax θ) s' * softmaxProb θ s' a' *

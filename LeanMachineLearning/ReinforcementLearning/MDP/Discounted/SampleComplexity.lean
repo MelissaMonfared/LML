@@ -22,7 +22,7 @@ noncomputable section
 
 namespace Learning
 
-variable {S A : Type*} [Fintype S] [Fintype A] [DecidableEq A] [Nonempty A]
+variable {S A : Type*} [Fintype S] [Fintype A] [Nonempty A]
 
 namespace FiniteMDP
 
@@ -54,14 +54,16 @@ theorem norm_qValue_sub_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r
 third bullet. -/
 theorem dist_optQ_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r = M.r)
     (hγ : M'.γ = M.γ) {δ : ℝ} (hδ : ∀ s a, ∑ s', |M.P s a s' - M'.P s a s'| ≤ δ) :
-    dist M.optQ M'.optQ ≤ (M.γ : ℝ) * δ * ‖M.r‖ / (1 - (M.γ : ℝ)) ^ 2 :=
-  M.dist_optQ_le_of_dist_le M'
+    dist M.optQ M'.optQ ≤ (M.γ : ℝ) * δ * ‖M.r‖ / (1 - (M.γ : ℝ)) ^ 2 := by
+  classical
+  exact M.dist_optQ_le_of_dist_le M'
     (by rw [dist_eq_norm]; exact M.norm_qValue_sub_le_of_l1_le M' hr hγ hδ _)
     (by rw [dist_eq_norm]; exact M.norm_qValue_sub_le_of_l1_le M' hr hγ hδ _)
 
 /-- **R3.** The optimal policy of the perturbed model is nearly optimal in `M`. -/
-theorem dist_optQ_qValue_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r = M.r)
-    (hγ : M'.γ = M.γ) {δ : ℝ} (hδ : ∀ s a, ∑ s', |M.P s a s' - M'.P s a s'| ≤ δ) :
+theorem dist_optQ_qValue_le_of_l1_le [DecidableEq A] [Nonempty S] (M' : FiniteMDP S A)
+    (hr : M'.r = M.r) (hγ : M'.γ = M.γ) {δ : ℝ}
+    (hδ : ∀ s a, ∑ s', |M.P s a s' - M'.P s a s'| ≤ δ) :
     dist M.optQ (M.qValue (StationaryPolicy.ofDet M'.optPolicy)) ≤
       2 * ((M.γ : ℝ) * δ * ‖M.r‖ / (1 - (M.γ : ℝ)) ^ 2) :=
   M.dist_optQ_qValue_le_of_dist_le M'
@@ -130,11 +132,13 @@ land on `s'`. Book Section 2.1. -/
 def empiricalP (ω : Ω) (s : S) (a : A) (s' : S) : ℝ :=
   ((Finset.univ.filter fun i => G.X s a i ω = s').card : ℝ) / N
 
+omit [Fintype A] in
 /-- **G3.** The empirical probabilities are nonnegative. -/
 theorem empiricalP_nonneg (ω : Ω) (s : S) (a : A) (s' : S) : 0 ≤ G.empiricalP ω s a s' := by
   unfold empiricalP
   positivity
 
+omit [Fintype A] in
 /-- **G3.** With at least one sample, the empirical probabilities of each pair add up to one. -/
 theorem sum_empiricalP (hN : 0 < N) (ω : Ω) (s : S) (a : A) :
     ∑ s', G.empiricalP ω s a s' = 1 := by
@@ -156,10 +160,13 @@ def empiricalMDP (hN : 0 < N) (ω : Ω) : FiniteMDP S A where
   γ := M.γ
   γ_lt_one := M.γ_lt_one
 
+omit [Fintype A] in
 theorem empiricalMDP_P (hN : 0 < N) (ω : Ω) : (G.empiricalMDP hN ω).P = G.empiricalP ω := rfl
 
+omit [Fintype A] in
 theorem empiricalMDP_r (hN : 0 < N) (ω : Ω) : (G.empiricalMDP hN ω).r = M.r := rfl
 
+omit [Fintype A] in
 theorem empiricalMDP_γ (hN : 0 < N) (ω : Ω) : (G.empiricalMDP hN ω).γ = M.γ := rfl
 
 end GenerativeSamples
@@ -173,7 +180,7 @@ end FiniteMDP
 variable [MeasurableSingletonClass S]
 
 /-- Every function out of a finite type with measurable singletons is measurable. -/
-theorem measurable_of_finiteType {X β : Type*} [Fintype X] [MeasurableSpace X]
+theorem measurable_of_finiteType {X β : Type*} [Finite X] [MeasurableSpace X]
     [MeasurableSingletonClass X] [MeasurableSpace β] (f : X → β) : Measurable f :=
   fun t _ => (Set.toFinite (f ⁻¹' t)).measurableSet
 
@@ -194,10 +201,12 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
+omit [Fintype A] [DecidableEq S] in
 theorem measurableSet_X_eq (s : S) (a : A) (i : Fin N) (s' : S) :
     MeasurableSet {ω | G.X s a i ω = s'} :=
   G.measurable s a i (measurableSet_singleton s')
 
+omit [Fintype A] in
 /-- The empirical model averages a sign pattern exactly as the samples do. -/
 theorem sum_signOf_mul_empiricalP (b : S → Bool) (ω : Ω) (s : S) (a : A) :
     ∑ s', signOf b s' * G.empiricalP ω s a s' = (∑ i, signOf b (G.X s a i ω)) / N := by
@@ -209,17 +218,21 @@ theorem sum_signOf_mul_empiricalP (b : S → Bool) (ω : Ω) (s : S) (a : A) :
   refine Finset.sum_congr rfl fun i _ => ?_
   simp
 
+omit [Fintype A] [DecidableEq S] in
 /-- The sign of one sample, written with the indicators of the events `X = s'`. -/
 theorem signOf_X_eq_sum (b : S → Bool) (s : S) (a : A) (i : Fin N) (ω : Ω) :
     signOf b (G.X s a i ω) = ∑ s', signOf b s' * {ω' | G.X s a i ω' = s'}.indicator 1 ω := by
+  classical
   simp [Set.indicator_apply, mul_ite]
 
+omit [Fintype A] [DecidableEq S] in
 theorem integrable_signOf_X [IsFiniteMeasure μ] (b : S → Bool) (s : S) (a : A) (i : Fin N) :
     Integrable (fun ω => signOf b (G.X s a i ω)) μ := by
   simp_rw [G.signOf_X_eq_sum b s a i]
   exact integrable_finsetSum _ fun s' _ =>
     ((integrable_const (1 : ℝ)).indicator (G.measurableSet_X_eq s a i s')).const_mul _
 
+omit [Fintype A] [DecidableEq S] in
 /-- The mean of the sign of one sample is the average of the sign pattern under `P`. -/
 theorem integral_signOf_X [IsFiniteMeasure μ] (b : S → Bool) (s : S) (a : A) (i : Fin N) :
     ∫ ω, signOf b (G.X s a i ω) ∂μ = ∑ s', signOf b s' * M.P s a s' := by
@@ -246,6 +259,7 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
+omit [Fintype A] in
 /-- **C1.** Hoeffding for one state-action pair and one sign pattern. With `N` samples, the
 empirical model overshoots `P` along the sign pattern `b` by at least `t` with probability at
 most `exp (-N t² / 2)`. Book Proposition 2.1, first step of the proof. -/
@@ -316,6 +330,7 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
+omit [Fintype A] in
 /-- **C2.** The l1 error of the empirical model at one pair is at least `t` with probability at
 most `2 ^ |S| exp (-N t² / 2)`. A union bound over the sign patterns of R1, each bounded by
 C1. -/
@@ -395,6 +410,7 @@ end FiniteMDP
 
 /-! ## Step 4, part 3. How many samples are enough (C4) -/
 
+omit [DecidableEq S] in
 /-- **C4.** The threshold. If `N ≥ 2 (|S| log 2 + log (|S| |A| / δ)) / t²`, the bound of C3 is
 at most `δ`. Book Proposition 2.1, last step of the proof, with the constant made explicit. -/
 theorem unionBound_le_of_threshold_le [Nonempty S] {δ t : ℝ} (hδ : 0 < δ) (ht : 0 < t)
@@ -442,8 +458,8 @@ and `N ≥ 2 (|S| log 2 + log (|S| |A| / δ)) / ((1 - γ)⁴ ε²)`. Then with p
 `1 - δ`, the empirical model is `(1 - γ)² ε` close to `P` in l1 at every pair, every stationary
 policy has its Q-function within `ε`, the optimal Q-functions are within `ε`, and the optimal
 policy of the empirical model is `2 ε`-optimal in the true model. -/
-theorem sampleComplexity [Nonempty S] [IsProbabilityMeasure μ] (hN0 : 0 < N) (hr1 : ‖M.r‖ ≤ 1)
-    {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
+theorem sampleComplexity [DecidableEq A] [Nonempty S] [IsProbabilityMeasure μ] (hN0 : 0 < N)
+    (hr1 : ‖M.r‖ ≤ 1) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
     (hN : 2 * (Fintype.card S * Real.log 2 + Real.log (Fintype.card S * Fintype.card A / δ)) /
       ((1 - (M.γ : ℝ)) ^ 4 * ε ^ 2) ≤ N) :
     1 - δ ≤ μ.real {ω |
