@@ -18,6 +18,9 @@ policies, those that remember the past, Markov policies and stationary policies 
 Step 2 defines the probability of each history and the state and state-action marginals (D12),
 and proves that the world is Markov (L19) and that the marginals are probabilities (L18).
 
+Step 3 proves Step 1 of the lecture. Every policy that remembers the past has a Markov policy
+with the same probabilities of each state and action at every time (L20, T7).
+
 Every definition and result has a comment in three parts, in words, as a formula, and its
 source. Slides are those of Lecture 1. The book is Agarwal, Brantley, Jiang, Kakade and Sun,
 *Reinforcement Learning Theory and Algorithms*, draft of 27 June 2026. Puterman is
@@ -300,5 +303,111 @@ theorem sum_occ (t : ℕ) : ∑ s, ∑ a, M.occ π s₀ t s a = 1 := by
 end TimeVaryingMDP
 
 end Histories
+
+/-! ## Part C. Step 1 of the lecture, Markov policies are enough -/
+
+section StepOne
+
+variable {S A : Type*} [Fintype S] [Fintype A] [DecidableEq S]
+
+namespace TimeVaryingMDP
+
+variable (M : TimeVaryingMDP S A) (π : HistoryPolicy S A) (s₀ : S)
+
+/-- **L20. The marginals of a Markov policy.**
+
+In words. A Markov policy looks only at the time and the current state, so the chance of each
+action does not depend on how the run got there.
+
+Formula. `p^μ_t(s, a) = Pr^μ_{s₀}(S_t = s) μ_t(a | s)`.
+
+Source. The step on slide 70 where the Markov policy is compared with `π`. -/
+theorem occ_markov (μ : MarkovPolicy S A) (t : ℕ) (s : S) (a : A) :
+    M.occ μ.toHistory s₀ t s a = M.stateProb μ.toHistory s₀ t s * μ.prob t s a := by
+  simp only [occ, stateProb, MarkovPolicy.toHistory_prob, Finset.sum_mul]
+
+/-- The probability of a state and an action is at most the probability of the state. -/
+theorem occ_le_stateProb (t : ℕ) (s : S) (a : A) :
+    M.occ π s₀ t s a ≤ M.stateProb π s₀ t s := by
+  rw [← M.sum_occ_eq_stateProb π s₀ t s]
+  exact Finset.single_le_sum (fun a' _ => M.occ_nonneg π s₀ t s a') (Finset.mem_univ a)
+
+variable [Nonempty A]
+
+/-- The probabilities of the Markov policy of Step 1. In state `s` at time `t` it plays `a`
+with probability `p^π_t(s, a) / Pr^π_{s₀}(S_t = s)`, and uniformly where the run never reaches
+`s` at time `t`. -/
+def markovProb (t : ℕ) (s : S) (a : A) : ℝ :=
+  if M.stateProb π s₀ t s = 0 then (Fintype.card A : ℝ)⁻¹
+  else M.occ π s₀ t s a / M.stateProb π s₀ t s
+
+theorem markovProb_nonneg (t : ℕ) (s : S) (a : A) : 0 ≤ M.markovProb π s₀ t s a := by
+  unfold markovProb
+  split_ifs
+  · positivity
+  · exact div_nonneg (M.occ_nonneg π s₀ t s a) (M.stateProb_nonneg π s₀ t s)
+
+theorem sum_markovProb (t : ℕ) (s : S) : ∑ a, M.markovProb π s₀ t s a = 1 := by
+  unfold markovProb
+  by_cases h : M.stateProb π s₀ t s = 0
+  · simp only [if_pos h, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+    exact mul_inv_cancel₀ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
+  · simp only [if_neg h]
+    rw [← Finset.sum_div, M.sum_occ_eq_stateProb π s₀ t s, div_self h]
+
+/-- **T7.** The Markov policy of Step 1. At time `t` in state `s` it plays each action with the
+probability that `π` plays it, given that the run is in `s` at time `t`. Slide 70. -/
+def markovOf : MarkovPolicy S A where
+  prob := M.markovProb π s₀
+  nonneg := M.markovProb_nonneg π s₀
+  sum_eq_one := M.sum_markovProb π s₀
+
+@[simp]
+theorem markovOf_prob (t : ℕ) (s : S) (a : A) :
+    (M.markovOf π s₀).prob t s a = M.markovProb π s₀ t s a := rfl
+
+/-- The state probability times the Markov probability gives back the state-action
+probability of `π`. -/
+theorem stateProb_mul_markovProb (t : ℕ) (s : S) (a : A) :
+    M.stateProb π s₀ t s * M.markovProb π s₀ t s a = M.occ π s₀ t s a := by
+  unfold markovProb
+  split_ifs with h
+  · rw [h, zero_mul]
+    exact (le_antisymm ((M.occ_le_stateProb π s₀ t s a).trans h.le)
+      (M.occ_nonneg π s₀ t s a)).symm
+  · exact mul_div_cancel₀ _ h
+
+/-- The Markov policy of Step 1 is in each state with the same probability as `π`, at every
+time. -/
+theorem stateProb_markovOf (t : ℕ) (s : S) :
+    M.stateProb (M.markovOf π s₀).toHistory s₀ t s = M.stateProb π s₀ t s := by
+  induction t generalizing s with
+  | zero => rw [stateProb_zero, stateProb_zero]
+  | succ t ih =>
+    rw [stateProb_succ, stateProb_succ]
+    refine Finset.sum_congr rfl fun s' _ => Finset.sum_congr rfl fun a _ => ?_
+    rw [occ_markov, ih, markovOf_prob, M.stateProb_mul_markovProb π s₀ t s' a]
+
+/-- **T7. Step 1, Markov policies are enough.**
+
+In words. For every policy that remembers the past and every starting state, the Markov policy
+of Step 1 produces exactly the same probabilities of each state and action at every time.
+
+Formula. `p^μ_t(s, a) = p^π_t(s, a)` for all `t`, `s` and `a`, where
+`μ_t(a | s) = p^π_t(s, a) / Pr^π_{s₀}(S_t = s)`.
+
+Source. Slide 70, Step 1, and Puterman Theorem 5.5.1. The book does not state it. -/
+theorem occ_markovOf (t : ℕ) (s : S) (a : A) :
+    M.occ (M.markovOf π s₀).toHistory s₀ t s a = M.occ π s₀ t s a := by
+  rw [occ_markov, stateProb_markovOf, markovOf_prob, stateProb_mul_markovProb]
+
+/-- **T7.** The same statement as on the slide, with “there exists a Markov policy”. -/
+theorem exists_markov_occ_eq :
+    ∃ μ : MarkovPolicy S A, ∀ t s a, M.occ μ.toHistory s₀ t s a = M.occ π s₀ t s a :=
+  ⟨M.markovOf π s₀, M.occ_markovOf π s₀⟩
+
+end TimeVaryingMDP
+
+end StepOne
 
 end Learning
