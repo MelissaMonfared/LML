@@ -8,14 +8,21 @@ import LeanMachineLearning.ReinforcementLearning.MDP.Discounted.Planning
 /-!
 # Tabular policy gradient
 
-Priority 3 of the RL plan. This file grows one step at a time, like the other two.
+Goal 3 of the RL plan. It proves the policy gradient theorem for stationary policies and its
+softmax form.
 
-Step 1 defines the discounted state occupancy `d^π_μ` through values of indicator rewards and
-proves what the policy gradient theorem needs from it, the book's identity (1.12), that
-`d^π_μ` is a probability vector, and the lower bound (10.1).
+The discounted state occupancy `d^π_μ` is defined through values of indicator rewards (O2), with
+the book's identity (1.12), the fact that `d^π_μ` is a probability vector, the lower bound
+(10.1) and the performance difference lemma in the book's form (O3). L16 shows that values move
+continuously with the policy, which replaces the book's assumption that derivatives can be
+exchanged with infinite sums. T5 is the policy gradient theorem, D9 and L17 set up the softmax
+policy, and T6 is its gradient.
 
-Book references are to Agarwal, Brantley, Jiang, Kakade and Sun, *Reinforcement Learning
-Theory and Algorithms*, draft of 27 June 2026.
+Labels such as L16 refer to the goal 3 blueprint. Book references are to Agarwal, Brantley,
+Jiang, Kakade and Sun, *Reinforcement Learning Theory and Algorithms*, draft of 27 June 2026.
+
+The main statement of every piece has a comment in three parts, in words, as a formula, and its
+source.
 -/
 
 set_option linter.unusedSectionVars false
@@ -47,9 +54,15 @@ variable (M : FiniteMDP S A)
 /-- The value from a start distribution `μ`, written `V^π(μ)` in the book. -/
 def startValue (μ : S → ℝ) (π : StationaryPolicy S A) : ℝ := ∑ s, μ s * M.value π s
 
-/-- **O2.** The discounted state occupancy `d^π_μ` of book Chapters 9 and 10. It is `1 - γ`
-times the expected discounted number of visits to `s`, which is the value of the indicator
-reward of `s`. -/
+/-- **O2. Where the policy spends its time.**
+
+In words. The share of discounted time that a run from the start distribution `μ` spends in
+state `s`. It is `1 - γ` times the expected discounted number of visits to `s`, which is the
+value of the reward that pays one in `s`.
+
+Formula. `d^π_μ(s) = (1 - γ) ∑_t γ^t Pr^π_μ(S_t = s)`.
+
+Source. Book Chapters 9 and 10, the discounted state occupancy. -/
 def occupancy (μ : S → ℝ) (π : StationaryPolicy S A) (s : S) : ℝ :=
   (1 - (M.γ : ℝ)) * ∑ s₀, μ s₀ * (M.withReward (stateIndicator s)).value π s₀
 
@@ -85,8 +98,14 @@ theorem value_withReward_eq_sum (ρ : S → A → ℝ) (π : StationaryPolicy S 
   refine Finset.sum_congr rfl fun s _ => ?_
   rw [hs s, mul_add]
 
-/-- **O3.** Book identity (1.12). The value from `μ` is the occupancy average of the reward,
-divided by `1 - γ`. -/
+/-- **O3. The value as an average over time spent.**
+
+In words. The value from `μ` is the reward averaged over where the policy spends its time,
+divided by `1 - γ`.
+
+Formula. `V^π(μ) = ∑_s d^π_μ(s) r^π(s) / (1 - γ)`.
+
+Source. Book identity (1.12). -/
 theorem startValue_eq (μ : S → ℝ) (π : StationaryPolicy S A) :
     M.startValue μ π = (∑ s, M.occupancy μ π s * M.rewardPi π s) / (1 - (M.γ : ℝ)) := by
   have hγ1 : (M.γ : ℝ) < 1 := by exact_mod_cast M.γ_lt_one
@@ -201,8 +220,14 @@ variable (M : FiniteMDP S A)
 theorem occupancy_withReward (ρ : S → A → ℝ) (μ : S → ℝ) (π : StationaryPolicy S A) :
     (M.withReward ρ).occupancy μ π = M.occupancy μ π := rfl
 
-/-- **O3.** The performance difference lemma in the book's form, Lemma 1.16. The occupancy
-is the one of the first policy and the advantage the one of the second. -/
+/-- **O3. Performance difference, in the book's form.**
+
+In words. The difference of two values from `μ` is the advantage of the second policy, averaged
+over where the first policy spends its time, divided by `1 - γ`.
+
+Formula. `V^π(μ) - V^{π'}(μ) = ∑_s d^π_μ(s) ∑_a π(a | s) A^{π'}(s, a) / (1 - γ)`.
+
+Source. Book Lemma 1.16. -/
 theorem startValue_sub_startValue (μ : S → ℝ) (π π' : StationaryPolicy S A) :
     M.startValue μ π - M.startValue μ π' =
       (∑ s, M.occupancy μ π s * π.avg (M.advantage π') s) / (1 - (M.γ : ℝ)) := by
@@ -257,10 +282,16 @@ theorem norm_value_le_rewardPi (π : StationaryPolicy S A) :
   linarith
 
 omit [DecidableEq S] in
-/-- **L16.** Values move continuously with the policy. If the action distributions of `π`
-and `π'` differ by at most `δ` in l1 at every state, the values differ by at most
-`‖r‖ δ / (1 - γ)²`. Not in the book. It replaces the book's assumption, at the start of
-Section 9.1, that derivatives can be exchanged with infinite sums. -/
+/-- **L16. A small change in the policy gives a small change in its value.**
+
+In words. If two policies choose actions with nearly the same probabilities in every state,
+their values are nearly the same.
+
+Formula. If `∑_a |π'(a | s) - π(a | s)| ≤ δ` for every `s`, then
+`‖V^{π'} - V^π‖_∞ ≤ ‖r‖_∞ δ / (1 - γ)²`.
+
+Source. Not in the book. It replaces the book's assumption, at the start of Section 9.1, that
+derivatives can be exchanged with infinite sums. -/
 theorem norm_value_sub_value_le [Nonempty S] (π π' : StationaryPolicy S A) {δ : ℝ}
     (hδ : ∀ s, ∑ a, |π'.prob s a - π.prob s a| ≤ δ) :
     ‖M.value π' - M.value π‖ ≤ ‖M.r‖ * δ / (1 - (M.γ : ℝ)) ^ 2 := by
@@ -386,12 +417,18 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **T5.** The policy gradient theorem, book Theorem 9.4, `Q` form. Take a path of policies
-`t ↦ π t` whose action probabilities have derivatives `g s a` at `t₀`. Then the value from
-`μ` has a derivative at `t₀`, and it is the occupancy average of `∑ a, g s a * Q(s, a)`
-divided by `1 - γ`. The path `θ + t eᵢ` gives each partial derivative. The proof goes through
-the performance difference lemma and L16 instead of trajectories, so the book's assumption
-that derivatives can be exchanged with infinite sums is not needed. -/
+/-- **T5. The policy gradient theorem.**
+
+In words. Along any smooth path of policies, the value from `μ` changes at a rate made of the
+time spent in each state, the rate of change of the action probabilities and the scores `Q`,
+divided by `1 - γ`.
+
+Formula. If `d/dt π_t(a | s) = g(s, a)` at `t₀`, then at `t₀`
+`d/dt V^{π_t}(μ) = ∑_s d^{π_{t₀}}_μ(s) ∑_a g(s, a) Q^{π_{t₀}}(s, a) / (1 - γ)`.
+
+Source. Book Theorem 9.4, `Q` form. The path `θ + t eᵢ` gives each partial derivative. The
+proof goes through the performance difference lemma and L16 instead of trajectories, so the
+book's assumption that derivatives can be exchanged with infinite sums is not needed. -/
 theorem hasDerivAt_startValue [Nonempty S] (μ : S → ℝ) (π : ℝ → StationaryPolicy S A)
     (g : S → A → ℝ) (t₀ : ℝ) (hπ : ∀ s a, HasDerivAt (fun t => (π t).prob s a) (g s a) t₀) :
     HasDerivAt (fun t => M.startValue μ (π t))
@@ -496,7 +533,14 @@ theorem softmaxProb_pos (θ : S → A → ℝ) (s : S) (a : A) : 0 < softmaxProb
   unfold softmaxProb
   exact div_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty)
 
-/-- **D9.** The softmax policy of book Example 9.1. -/
+/-- **D9. The softmax policy.**
+
+In words. Every action has a score, and the policy plays each action with a probability
+proportional to the exponential of its score.
+
+Formula. `π_θ(a | s) = exp θ(s, a) / ∑_b exp θ(s, b)`.
+
+Source. Book Example 9.1. -/
 def StationaryPolicy.softmax (θ : S → A → ℝ) : StationaryPolicy S A where
   prob := softmaxProb θ
   nonneg s a := (softmaxProb_pos θ s a).le
@@ -513,8 +557,14 @@ theorem softmaxProb_add_smul (θ e : S → A → ℝ) (t : ℝ) (s : S) (a : A) 
   simp only [softmaxProb, Pi.add_apply, Pi.smul_apply, smul_eq_mul]
 
 omit [Fintype S] [DecidableEq S] in
-/-- **L17.** The derivative of `log π_θ(a | s)` for the softmax policy along the path
-`θ + t e`, in any direction `e`. It is `e(s, a)` minus the softmax average of `e(s, ·)`. -/
+/-- **L17. The derivative of the softmax log-probabilities.**
+
+In words. Nudging the scores in a direction `e` changes `log π_θ(a | s)` at the rate `e(s, a)`
+minus the softmax average of `e(s, ·)`.
+
+Formula. At `t₀`, `d/dt log π_{θ + t e}(a | s) = e(s, a) - ∑_b π_{θ + t₀ e}(b | s) e(s, b)`.
+
+Source. Book Section 10.2, here in any direction rather than one coordinate. -/
 theorem hasDerivAt_log_softmaxProb (θ e : S → A → ℝ) (t₀ : ℝ) (s : S) (a : A) :
     HasDerivAt (fun t : ℝ => Real.log (softmaxProb (θ + t • e) s a))
       (e s a - ∑ b, softmaxProb (θ + t₀ • e) s b * e s b) t₀ := by
@@ -641,9 +691,15 @@ theorem sum_softmax_deriv_mul_advantage [DecidableEq A] (θ : S → A → ℝ) (
     ring
   rw [hsplit, hzero, mul_zero, sub_zero, sum_mul_pairIndicator]
 
-/-- **T6.** The softmax policy gradient, book Lemma 10.2. Moving only `θ(s', a')`, the value
-from `μ` has derivative `d(s') π_θ(a' | s') A(s', a') / (1 - γ)`, where `d` is the occupancy
-of the softmax policy from `μ` and `A` is its advantage. -/
+/-- **T6. The softmax policy gradient.**
+
+In words. Raising only the score `θ(s', a')` changes the value from `μ` at a rate equal to the
+time spent in `s'`, times the chance of `a'`, times how much better `a'` is than average,
+divided by `1 - γ`.
+
+Formula. `∂V^{π_θ}(μ) / ∂θ(s', a') = d^{π_θ}_μ(s') π_θ(a' | s') A^{π_θ}(s', a') / (1 - γ)`.
+
+Source. Book Lemma 10.2. -/
 theorem hasDerivAt_startValue_softmax [DecidableEq A] [Nonempty S] (μ : S → ℝ) (θ : S → A → ℝ)
     (s' : S) (a' : A) :
     HasDerivAt

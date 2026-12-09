@@ -8,10 +8,20 @@ import LeanMachineLearning.ReinforcementLearning.MDP.Discounted.Planning
 /-!
 # Sample complexity with a generative model
 
-Priority 2 of the RL plan. This file grows one step at a time, like the planning file.
+Goal 2 of the RL plan. It proves the book's Proposition 2.1 with every constant explicit. With
+enough samples for every state and action, the counted model is close to the true one with high
+probability, and planning in it is almost as good as planning in the true world.
 
-Step 1 contains R2 and R3, the deterministic half. They turn accuracy of the model in
-l1 into accuracy of every Q-function and into near-optimal planning.
+The deterministic half (R1 to R3) turns accuracy of the model in l1 into accuracy of every
+Q-function and into near-optimal planning. The samples and the counted model are G1 to G3. The
+probabilistic half (C1 to C4) bounds the chance of a large error with Hoeffding's inequality and
+two union bounds. The main theorem is T4.
+
+Labels such as R2 refer to the goal 2 blueprint. Book references are to Agarwal, Brantley,
+Jiang, Kakade and Sun, *Reinforcement Learning Theory and Algorithms*, draft of 27 June 2026.
+
+The main statement of every piece has a comment in three parts, in words, as a formula, and its
+source.
 -/
 
 set_option linter.unusedSectionVars false
@@ -28,8 +38,16 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **R2.** Uniform value accuracy from model accuracy. Book proof of Proposition 2.1,
-second bullet. `M'` has the same rewards and discount as `M` and its own transitions. -/
+/-- **R2. An accurate model gives accurate values.**
+
+In words. If the transitions of two worlds are within `δ` in l1 at every state and action,
+then every stationary policy has nearly the same Q-function in both.
+
+Formula. If `∑_{s'} |P(s' | s, a) - P'(s' | s, a)| ≤ δ` for all `s` and `a`, then
+`‖Q^π - Q'^π‖_∞ ≤ γ δ ‖r‖_∞ / (1 - γ)²`.
+
+Source. Book proof of Proposition 2.1, second bullet, through the simulation lemma L14. `M'`
+has the same rewards and discount as `M` and its own transitions. -/
 theorem norm_qValue_sub_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r = M.r)
     (hγ : M'.γ = M.γ) {δ : ℝ} (hδ : ∀ s a, ∑ s', |M.P s a s' - M'.P s a s'| ≤ δ)
     (π : StationaryPolicy S A) :
@@ -50,8 +68,14 @@ theorem norm_qValue_sub_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r
     _ = (M.γ : ℝ) * δ * ‖M.r‖ / (1 - (M.γ : ℝ)) ^ 2 := by
         rw [div_mul_eq_mul_div, div_mul_div_comm, ← sq]
 
-/-- **R3.** Model accuracy gives accuracy of the optimal Q-function. Book Proposition 2.1,
-third bullet. -/
+/-- **R3. An accurate model gives an accurate `Q*`.**
+
+In words. With the same l1 accuracy, the optimal Q-functions of the two worlds are close, and
+planning in one world gives a nearly optimal policy in the other.
+
+Formula. `‖Q*_M - Q*_{M'}‖_∞ ≤ γ δ ‖r‖_∞ / (1 - γ)²`.
+
+Source. Book Proposition 2.1, third bullet, through L15. -/
 theorem dist_optQ_le_of_l1_le [Nonempty S] (M' : FiniteMDP S A) (hr : M'.r = M.r)
     (hγ : M'.γ = M.γ) {δ : ℝ} (hδ : ∀ s a, ∑ s', |M.P s a s' - M'.P s a s'| ≤ δ) :
     dist M.optQ M'.optQ ≤ (M.γ : ℝ) * δ * ‖M.r‖ / (1 - (M.γ : ℝ)) ^ 2 := by
@@ -88,7 +112,14 @@ theorem sum_signOf_mul_le_sum_abs {X : Type*} [Fintype X] (b : X → Bool) (v : 
   · simpa using le_abs_self (v x)
   · simpa using neg_le_abs (v x)
 
-/-- **R1.** Some sign pattern gives exactly the l1 norm. -/
+/-- **R1. The l1 size as the best signed sum.**
+
+In words. The l1 size of a vector is reached by one of its signed sums, the one whose signs
+match the entries. So a bound on every signed sum is a bound on the l1 size.
+
+Formula. `∑_x |v(x)| = max_b ∑_x ±_b(x) v(x)` over the `2^|X|` sign patterns `b`.
+
+Source. The step behind the l1 bound in the book's proof of Proposition 2.1. -/
 theorem exists_sum_signOf_mul_eq_sum_abs {X : Type*} [Fintype X] (v : X → ℝ) :
     ∃ b : X → Bool, ∑ x, signOf b x * v x = ∑ x, |v x| := by
   refine ⟨fun x => decide (0 ≤ v x), Finset.sum_congr rfl fun x _ => ?_⟩
@@ -111,9 +142,16 @@ variable {Ω : Type*} [MeasurableSpace Ω] [MeasurableSpace S] [DecidableEq S]
 
 namespace FiniteMDP
 
-/-- **G1.** `N` samples for every state-action pair, drawn from the transitions of `M`.
-Book Section 2.1. Only the samples of one pair are assumed independent, which is all the
-proof uses. -/
+/-- **G1. Samples from a simulator.**
+
+In words. For every state and action, the simulator is asked `N` times where the world moves
+next, and each answer is drawn from the true transitions. Only samples of the same state and
+action are assumed independent, which is all the proof uses.
+
+Formula. Random states `X_{s,a,i}` for `i < N`, with `Pr(X_{s,a,i} = s') = P(s' | s, a)`, and
+`X_{s,a,0}, …, X_{s,a,N-1}` independent for each pair `(s, a)`.
+
+Source. Book Section 2.1, the generative model. -/
 structure GenerativeSamples (M : FiniteMDP S A) (N : ℕ) (μ : Measure Ω) where
   /-- `X s a i ω` is the `i`-th next state sampled from the pair `(s, a)`. -/
   X : S → A → Fin N → Ω → S
@@ -127,8 +165,13 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
-/-- **G2.** The empirical transition model, the share of the samples of `(s, a)` that
-land on `s'`. Book Section 2.1. -/
+/-- **G2. The counted model.**
+
+In words. The share of the samples from `(s, a)` that landed in `s'`.
+
+Formula. `P̂(s' | s, a) = #{i < N | X_{s,a,i} = s'} / N`.
+
+Source. Book Section 2.1. -/
 def empiricalP (ω : Ω) (s : S) (a : A) (s' : S) : ℝ :=
   ((Finset.univ.filter fun i => G.X s a i ω = s').card : ℝ) / N
 
@@ -150,8 +193,14 @@ theorem sum_empiricalP (hN : 0 < N) (ω : Ω) (s : S) (a : A) :
   unfold empiricalP
   rw [← Finset.sum_div, hcount, div_self hN']
 
-/-- **G3.** With at least one sample, the empirical model is a finite discounted MDP with the
-rewards and the discount of `M`. -/
+/-- **G3. The counted world is an MDP.**
+
+In words. With at least one sample, the counted probabilities of each state and action add up
+to one, so the counted model is a finite discounted MDP with the rewards and discount of `M`.
+
+Formula. `P̂(· | s, a)` is a probability vector when `N ≥ 1`, which gives the MDP `M̂`.
+
+Source. Book Section 2.1, where planning is done in the counted model. -/
 def empiricalMDP (hN : 0 < N) (ω : Ω) : FiniteMDP S A where
   P := G.empiricalP ω
   P_nonneg s a s' := G.empiricalP_nonneg ω s a s'
@@ -260,9 +309,15 @@ namespace GenerativeSamples
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
 omit [Fintype A] in
-/-- **C1.** Hoeffding for one state-action pair and one sign pattern. With `N` samples, the
-empirical model overshoots `P` along the sign pattern `b` by at least `t` with probability at
-most `exp (-N t² / 2)`. Book Proposition 2.1, first step of the proof. -/
+/-- **C1. Hoeffding's inequality for one signed sum.**
+
+In words. With `N` samples, the counted model overshoots the true one along a fixed sign
+pattern by `t` or more only with a tiny probability.
+
+Formula. `Pr(∑_{s'} ±_b(s') (P̂(s' | s, a) - P(s' | s, a)) ≥ t) ≤ exp(-N t² / 2)`.
+
+Source. Book Proposition 2.1, first step of the proof. Hoeffding's inequality comes from
+Mathlib's sub-Gaussian library. -/
 theorem measureReal_sum_signOf_ge_le [IsProbabilityMeasure μ] (hN : 0 < N) (b : S → Bool)
     (s : S) (a : A) {t : ℝ} (ht : 0 ≤ t) :
     μ.real {ω | t ≤ ∑ s', signOf b s' * (G.empiricalP ω s a s' - M.P s a s')} ≤
@@ -331,9 +386,15 @@ namespace GenerativeSamples
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
 omit [Fintype A] in
-/-- **C2.** The l1 error of the empirical model at one pair is at least `t` with probability at
-most `2 ^ |S| exp (-N t² / 2)`. A union bound over the sign patterns of R1, each bounded by
-C1. -/
+/-- **C2. The l1 error at one state and action.**
+
+In words. The counted model is `t` or more away from the true one in l1 at one state and action
+only with small probability. This is a union bound over the sign patterns of R1, each bounded
+by C1.
+
+Formula. `Pr(∑_{s'} |P̂(s' | s, a) - P(s' | s, a)| ≥ t) ≤ 2^|S| exp(-N t² / 2)`.
+
+Source. Book proof of Proposition 2.1. -/
 theorem measureReal_sum_abs_ge_le [IsProbabilityMeasure μ] (hN : 0 < N) (s : S) (a : A)
     {t : ℝ} (ht : 0 ≤ t) :
     μ.real {ω | t ≤ ∑ s', |G.empiricalP ω s a s' - M.P s a s'|} ≤
@@ -375,9 +436,13 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
-/-- **C3.** The probability that the empirical model is `t` or more away from `P` in l1 at some
-state-action pair is at most `|S| |A| 2 ^ |S| exp (-N t² / 2)`. A union bound over the pairs,
-each bounded by C2. -/
+/-- **C3. The l1 error at all states and actions.**
+
+In words. A second union bound, now over all state-action pairs, each bounded by C2.
+
+Formula. `Pr(∃ s a, ∑_{s'} |P̂(s' | s, a) - P(s' | s, a)| ≥ t) ≤ |S| |A| 2^|S| exp(-N t² / 2)`.
+
+Source. Book proof of Proposition 2.1. -/
 theorem measureReal_exists_sum_abs_ge_le [IsProbabilityMeasure μ] (hN : 0 < N) {t : ℝ}
     (ht : 0 ≤ t) :
     μ.real {ω | ∃ s a, t ≤ ∑ s', |G.empiricalP ω s a s' - M.P s a s'|} ≤
@@ -411,8 +476,14 @@ end FiniteMDP
 /-! ## Step 4, part 3. How many samples are enough (C4) -/
 
 omit [DecidableEq S] in
-/-- **C4.** The threshold. If `N ≥ 2 (|S| log 2 + log (|S| |A| / δ)) / t²`, the bound of C3 is
-at most `δ`. Book Proposition 2.1, last step of the proof, with the constant made explicit. -/
+/-- **C4. How many samples are enough.**
+
+In words. With enough samples, the bound of C3 drops below any chosen `δ`.
+
+Formula. If `N ≥ 2 (|S| log 2 + log(|S| |A| / δ)) / t²`, then
+`|S| |A| 2^|S| exp(-N t² / 2) ≤ δ`.
+
+Source. Book Proposition 2.1, last step of the proof, with the constant made explicit. -/
 theorem unionBound_le_of_threshold_le [Nonempty S] {δ t : ℝ} (hδ : 0 < δ) (ht : 0 < t)
     {N : ℕ} (hN : 2 * (Fintype.card S * Real.log 2 +
       Real.log (Fintype.card S * Fintype.card A / δ)) / t ^ 2 ≤ N) :
@@ -453,11 +524,18 @@ namespace GenerativeSamples
 
 variable {M : FiniteMDP S A} {N : ℕ} {μ : Measure Ω} (G : M.GenerativeSamples N μ)
 
-/-- **T4.** Book Proposition 2.1 with explicit constants. Suppose the rewards are bounded by one
-and `N ≥ 2 (|S| log 2 + log (|S| |A| / δ)) / ((1 - γ)⁴ ε²)`. Then with probability at least
-`1 - δ`, the empirical model is `(1 - γ)² ε` close to `P` in l1 at every pair, every stationary
-policy has its Q-function within `ε`, the optimal Q-functions are within `ε`, and the optimal
-policy of the empirical model is `2 ε`-optimal in the true model. -/
+/-- **T4. How many samples are enough to plan.**
+
+In words. With enough samples for every state and action, the counted world is close to the
+true one with high probability, and then planning in it is almost as good as planning in the
+true world.
+
+Formula. Suppose `‖r‖_∞ ≤ 1` and `N ≥ 2 (|S| log 2 + log(|S| |A| / δ)) / ((1 - γ)⁴ ε²)`. Then
+with probability at least `1 - δ`, the counted model is `(1 - γ)² ε` close to `P` in l1 at every
+pair, every stationary policy has its Q-function within `ε`, the optimal Q-functions are
+within `ε`, and the optimal policy of the counted world is `2 ε`-optimal in the true one.
+
+Source. Book Proposition 2.1, with every constant explicit. -/
 theorem sampleComplexity [DecidableEq A] [Nonempty S] [IsProbabilityMeasure μ] (hN0 : 0 < N)
     (hr1 : ‖M.r‖ ≤ 1) {ε δ : ℝ} (hε : 0 < ε) (hδ : 0 < δ)
     (hN : 2 * (Fintype.card S * Real.log 2 + Real.log (Fintype.card S * Fintype.card A / δ)) /

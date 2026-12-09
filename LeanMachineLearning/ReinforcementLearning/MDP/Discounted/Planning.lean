@@ -21,7 +21,11 @@ model (D8, L12 to L15).
 
 Labels such as D1 or L2 refer to the blueprint. Book references are to Agarwal, Brantley,
 Jiang, Kakade and Sun, *Reinforcement Learning Theory and Algorithms*, draft of
-27 June 2026.
+27 June 2026. Slides are those of Lecture 1 of Chengchun Shi's RL short course.
+
+The main statement of every piece has a comment in three parts, in words, as a formula, and its
+source. Goal 0, in `OptimalPolicy.lean`, compares these results with policies that remember
+the past, and shows that `Q*` and `V*` are the best values over all policies.
 
 Checked on 14 October 2026 with Lean 4.35.0 and the latest Mathlib.
 -/
@@ -37,7 +41,16 @@ namespace Learning
 
 /-! ## Part A. Setting -/
 
-/-- **D1.** A finite discounted MDP. Book Section 1.1. -/
+/-- **D1. A finite discounted MDP.**
+
+In words. A world with finitely many states and actions. Playing an action in a state gives a
+reward and moves the world to a random next state, and a reward that comes one step later
+counts `γ` times as much.
+
+Formula. Transitions `P(s' | s, a) ≥ 0` with `∑_{s'} P(s' | s, a) = 1`, rewards `r(s, a)`, and
+a discount `0 ≤ γ < 1`.
+
+Source. Book Section 1.1. Slides 38 and 62 of Lecture 1. -/
 structure FiniteMDP (S A : Type*) [Fintype S] where
   /-- `P s a s'` is the probability of moving to `s'` after playing `a` in `s`. -/
   P : S → A → S → ℝ
@@ -49,7 +62,14 @@ structure FiniteMDP (S A : Type*) [Fintype S] where
   γ : ℝ≥0
   γ_lt_one : γ < 1
 
-/-- **D2.** A stationary, possibly randomized, policy. Book Section 1.1.1. -/
+/-- **D2. A stationary policy.**
+
+In words. A rule that gives a probability to every action in every state, the same rule at
+every time.
+
+Formula. `π(a | s) ≥ 0` with `∑_a π(a | s) = 1` for every state `s`.
+
+Source. Book Section 1.1.1. Slide 58, the class SR. -/
 structure StationaryPolicy (S A : Type*) [Fintype A] where
   /-- `prob s a` is the probability of playing `a` in state `s`. -/
   prob : S → A → ℝ
@@ -70,7 +90,13 @@ def StationaryPolicy.ofDet [DecidableEq A] (d : S → A) : StationaryPolicy S A 
   sum_eq_one s := by
     simp [detProb]
 
-/-- **D3.** The average of `Q s ·` under the policy, at every state `s`. -/
+/-- **D3. Averaging over the policy.**
+
+In words. The value of `Q` at state `s` when the action is drawn from the policy.
+
+Formula. `(π Q)(s) = ∑_a π(a | s) Q(s, a)`.
+
+Source. Book Section 1.1.1, where `V^π(s) = ∑_a π(a | s) Q^π(s, a)`. -/
 def StationaryPolicy.avg (π : StationaryPolicy S A) (Q : S → A → ℝ) (s : S) : ℝ :=
   ∑ a, π.prob s a * Q s a
 
@@ -92,15 +118,30 @@ def rewardPi (π : StationaryPolicy S A) : S → ℝ := π.avg M.r
 /-- **D3.** The transition matrix of the chain that the policy induces. -/
 def transPi (π : StationaryPolicy S A) (s s' : S) : ℝ := ∑ a, π.prob s a * M.P s a s'
 
-/-- **D4.** The evaluation operator on state values. -/
+/-- **D4. The evaluation operator on state values.**
+
+In words. One step of looking ahead under the policy. Take the average reward now, then add
+the discounted average of `V` at the next state.
+
+Formula. `(T^π V)(s) = ∑_a π(a | s) r(s, a) + γ ∑_{s'} P^π(s' | s) V(s')`, where
+`P^π(s' | s) = ∑_a π(a | s) P(s' | s, a)`.
+
+Source. Book Section 1.1.1, the Bellman consistency equations. Slide 65. -/
 def evalOp (π : StationaryPolicy S A) (V : S → ℝ) : S → ℝ :=
   fun s => M.rewardPi π s + (M.γ : ℝ) * ∑ s', M.transPi π s s' * V s'
 
-/-- **D4.** The evaluation operator on Q-functions. -/
+/-- **D4.** The evaluation operator on Q-functions,
+`(T^π Q)(s, a) = r(s, a) + γ ∑_{s'} P(s' | s, a) ∑_{a'} π(a' | s') Q(s', a')`. -/
 def evalOpQ (π : StationaryPolicy S A) (Q : S → A → ℝ) : S → A → ℝ :=
   fun s a => M.r s a + (M.γ : ℝ) * ∑ s', M.P s a s' * π.avg Q s'
 
-/-- **D5.** The Bellman optimality operator. Book equation (1.4). -/
+/-- **D5. The Bellman optimality operator.**
+
+In words. One step of looking ahead in which the next action is the best one according to `Q`.
+
+Formula. `(T Q)(s, a) = r(s, a) + γ ∑_{s'} P(s' | s, a) max_{a'} Q(s', a')`.
+
+Source. Book equation (1.4). Slide 67. -/
 def optOp (Q : S → A → ℝ) : S → A → ℝ :=
   fun s a => M.r s a + (M.γ : ℝ) * ∑ s', M.P s a s' * maxQ Q s'
 
@@ -143,7 +184,14 @@ theorem StationaryPolicy.avg_le_maxQ (π : StationaryPolicy S A) (Q : S → A �
 
 /-! ## Part B, first lemmas -/
 
-/-- **L1.** Averaging against a probability vector is bounded by the sup norm. -/
+/-- **L1. Averaging against a probability vector.**
+
+In words. An average of the values of `f` is never larger in size than the largest value of
+`f` in size.
+
+Formula. If `p ≥ 0` and `∑_x p(x) = 1`, then `|∑_x p(x) f(x)| ≤ ‖f‖_∞`.
+
+Source. Used throughout book Chapter 1, for example inside the proof of Lemma 1.10. -/
 theorem abs_sum_mul_le_norm {X : Type*} [Fintype X] {p : X → ℝ}
     (hp : ∀ x, 0 ≤ p x) (h1 : ∑ x, p x = 1) (f : X → ℝ) :
     |∑ x, p x * f x| ≤ ‖f‖ := by
@@ -199,7 +247,13 @@ theorem sup'_le_sup'_add_norm {X : Type*} [Fintype X] [Nonempty X] (f g : X → 
   linarith
 
 omit [Fintype S] in
-/-- **L2.** The max over actions is 1-Lipschitz. Inside the proof of book Lemma 1.10. -/
+/-- **L2. The max over actions is 1-Lipschitz.**
+
+In words. Changing `Q` a little changes its best value by at most as much.
+
+Formula. `|max_a Q(s, a) - max_a Q'(s, a)| ≤ max_a |Q(s, a) - Q'(s, a)|`.
+
+Source. Inside the proof of book Lemma 1.10. -/
 theorem abs_maxQ_sub_maxQ_le (Q Q' : S → A → ℝ) (s : S) :
     |maxQ Q s - maxQ Q' s| ≤ ‖Q s - Q' s‖ := by
   have h1 := sup'_le_sup'_add_norm (Q s) (Q' s)
@@ -221,7 +275,15 @@ omit [Fintype A] in
 /-- The discount factor is nonnegative as a real number. -/
 theorem gamma_nonneg : (0 : ℝ) ≤ M.γ := NNReal.coe_nonneg _
 
-/-- **L4.** The evaluation operator on state values is monotone. -/
+/-- **L4. Monotonicity.**
+
+In words. A larger function in gives a larger function out. This holds for both evaluation
+operators and for the optimality operator.
+
+Formula. If `V ≤ V'` pointwise, then `T^π V ≤ T^π V'`. The same holds for Q-functions and
+for `T`.
+
+Source. Used with the comparison principle L6 in place of the book's matrix arguments. -/
 theorem monotone_evalOp (π : StationaryPolicy S A) : Monotone (M.evalOp π) := by
   intro V V' h s
   have hsum : ∑ s', M.transPi π s s' * V s' ≤ ∑ s', M.transPi π s s' * V' s' :=
@@ -257,7 +319,14 @@ theorem monotone_optOp : Monotone M.optOp := by
   simp only [optOp]
   linarith
 
-/-- **L3.** The evaluation operator on state values is a `γ`-contraction. -/
+/-- **L3. The evaluation operators contract.**
+
+In words. One step of looking ahead under the policy brings any two value functions closer,
+by the factor `γ`.
+
+Formula. `‖T^π V - T^π V'‖_∞ ≤ γ ‖V - V'‖_∞`, and the same for Q-functions.
+
+Source. The same contraction argument as book Lemma 1.10, here for a fixed policy. -/
 theorem dist_evalOp_le (π : StationaryPolicy S A) (V V' : S → ℝ) :
     dist (M.evalOp π V) (M.evalOp π V') ≤ (M.γ : ℝ) * dist V V' := by
   have hr : 0 ≤ (M.γ : ℝ) * dist V V' := mul_nonneg M.gamma_nonneg dist_nonneg
@@ -309,7 +378,14 @@ theorem contractingWith_evalOpQ (π : StationaryPolicy S A) :
     ContractingWith M.γ (M.evalOpQ π) :=
   ⟨M.γ_lt_one, LipschitzWith.of_dist_le_mul fun Q Q' => M.dist_evalOpQ_le π Q Q'⟩
 
-/-- **L5.** The optimality operator is a `γ`-contraction. Book Lemma 1.10. -/
+/-- **L5. The optimality operator contracts.**
+
+In words. One step of the Bellman optimality update brings any two Q-functions closer, by the
+factor `γ`.
+
+Formula. `‖T Q - T Q'‖_∞ ≤ γ ‖Q - Q'‖_∞`.
+
+Source. Book Lemma 1.10. Slide 72, Step 3. -/
 theorem dist_optOp_le (Q Q' : S → A → ℝ) :
     dist (M.optOp Q) (M.optOp Q') ≤ (M.γ : ℝ) * dist Q Q' := by
   have hd : 0 ≤ dist Q Q' := dist_nonneg
@@ -344,8 +420,15 @@ end FiniteMDP
 
 /-! ## Step 3. Comparison principle (L6) -/
 
-/-- **L6.** Comparison principle. If a monotone contraction moves `x` down, its fixed point
-lies below `x`. This replaces the matrix-inverse arguments of the book. -/
+/-- **L6. The comparison principle.**
+
+In words. If one step of a monotone contraction moves a point down, then the fixed point lies
+below that point. This replaces the matrix-inverse arguments of the book.
+
+Formula. If `F` is a monotone contraction and `F x ≤ x`, then `fix F ≤ x`.
+
+Source. Our own lemma. The book uses instead that the rows of `(1 - γ) (I - γ P^π)^{-1}` are
+probability distributions, its Lemma 1.6. -/
 theorem fixedPoint_le_of_map_le {E : Type*} [MetricSpace E] [CompleteSpace E] [Nonempty E]
     [PartialOrder E] [OrderClosedTopology E] {K : ℝ≥0} {F : E → E}
     (hF : ContractingWith K F) (hmono : Monotone F) {x : E} (hx : F x ≤ x) :
@@ -394,7 +477,15 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **D6.** The value of a stationary policy, the unique fixed point of `evalOp`. -/
+/-- **D6. The value of a stationary policy.**
+
+In words. The expected discounted sum of rewards when the policy is followed from each state.
+Here it is defined as the unique solution of the Bellman equation. Goal 0 shows that it is
+the same number as the expected discounted sum over all runs (L23).
+
+Formula. `V^π = T^π V^π`, the unique fixed point of the evaluation operator.
+
+Source. Book Section 1.1.1. Slides 64 and 65. -/
 def value (π : StationaryPolicy S A) : S → ℝ :=
   ContractingWith.fixedPoint (M.evalOp π) (M.contractingWith_evalOp π)
 
@@ -411,7 +502,14 @@ theorem sum_transPi_mul (π : StationaryPolicy S A) (s : S) (V : S → ℝ) :
   refine Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun s' _ => ?_
   ring
 
-/-- **L7.** Bellman consistency for values. Book Lemma 1.4. -/
+/-- **L7. Bellman consistency.**
+
+In words. The value of a policy is the average reward now plus the discounted value at the
+next state.
+
+Formula. `V^π(s) = ∑_a π(a | s) r(s, a) + γ ∑_{s'} P^π(s' | s) V^π(s')`.
+
+Source. Book Lemma 1.4. Slide 65, the Bellman equation. -/
 theorem evalOp_value (π : StationaryPolicy S A) : M.evalOp π (M.value π) = M.value π :=
   (M.contractingWith_evalOp π).fixedPoint_isFixedPt
 
@@ -446,7 +544,15 @@ theorem value_ofDet [DecidableEq A] (d : S → A) (s : S) :
   rw [M.value_eq_avg_qValue]
   simp [StationaryPolicy.avg, StationaryPolicy.ofDet_prob, ite_mul]
 
-/-- **L8.** Any solution of the Bellman equation is the value. -/
+/-- **L8. The Bellman equation has only one solution.**
+
+In words. Any function that satisfies the Bellman equation of a policy is the value of that
+policy.
+
+Formula. If `T^π V = V`, then `V = V^π`.
+
+Source. Book Section 1.1, where `I - γ P^π` is shown to be invertible. Here it follows from
+the contraction L3 and Banach's fixed point theorem. -/
 theorem eq_value_of_evalOp_eq {π : StationaryPolicy S A} {V : S → ℝ}
     (h : M.evalOp π V = V) : V = M.value π :=
   (M.contractingWith_evalOp π).fixedPoint_unique h
@@ -465,8 +571,14 @@ theorem dist_iterate_evalOp_le (π : StationaryPolicy S A) (V₀ : S → ℝ) (k
   rw [Function.iterate_fixed (M.evalOp_value π) k, NNReal.coe_pow] at h
   exact h
 
-/-- **L9.** Value bound. Book Section 1.1.1 and Lemma 2.3. The subtraction
-`1 - (M.γ : ℝ)` is written in `ℝ` on purpose, since in `ℝ≥0` it would be truncated. -/
+/-- **L9. Value bounds.**
+
+In words. A value is never larger in size than the largest reward divided by `1 - γ`.
+
+Formula. `‖V^π‖_∞ ≤ ‖r‖_∞ / (1 - γ)`.
+
+Source. Book Section 1.1.1 and Lemma 2.3. The subtraction `1 - (M.γ : ℝ)` is written in `ℝ`
+on purpose, since in `ℝ≥0` it would be truncated. -/
 theorem norm_value_le (π : StationaryPolicy S A) :
     ‖M.value π‖ ≤ ‖M.r‖ / (1 - (M.γ : ℝ)) := by
   have hγ1 : (M.γ : ℝ) < 1 := by exact_mod_cast M.γ_lt_one
@@ -569,7 +681,15 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **D7.** The optimal Q-function, the unique fixed point of `optOp`. -/
+/-- **D7. The optimal Q-function.**
+
+In words. The best score of each action in each state. Here it is defined as the unique fixed
+point of the Bellman optimality update. Goal 0 shows that it also gives the best value over
+all policies, including those that remember the past, which is the book's own definition (T8).
+
+Formula. `Q* = T Q*`, and `V*(s) = max_a Q*(s, a)`.
+
+Source. Book Section 1.1.3 and Theorem 1.8. Slides 67 and 72. -/
 def optQ : S → A → ℝ := ContractingWith.fixedPoint M.optOp M.contractingWith_optOp
 
 /-- **D7.** The optimal value. -/
@@ -606,8 +726,15 @@ theorem evalOpQ_le_optOp (π : StationaryPolicy S A) (Q : S → A → ℝ) :
     M.r s a + (M.γ : ℝ) * ∑ s', M.P s a s' * maxQ Q s'
   linarith
 
-/-- **T1 (i).** The greedy policy of `optQ` has Q-function `optQ`. Book Theorem 1.8,
-restricted to stationary policies. -/
+/-- **T1 (i). Acting greedily on `Q*` is optimal.**
+
+In words. The policy that picks a best-scoring action of `Q*` in every state has exactly the
+scores `Q*`.
+
+Formula. `Q^{π*} = Q*`, where `π*(s) ∈ argmax_a Q*(s, a)`.
+
+Source. Book Theorem 1.8, here among stationary policies. Goal 0 compares with all policies
+(T8). Slide 72, Step 3. -/
 theorem qValue_optPolicy [DecidableEq A] :
     M.qValue (StationaryPolicy.ofDet M.optPolicy) = M.optQ := by
   symm
@@ -622,7 +749,14 @@ theorem value_optPolicy [DecidableEq A] :
   rw [M.value_ofDet, M.qValue_optPolicy]
   exact (maxQ_eq_greedy M.optQ s).symm
 
-/-- **T1 (ii).** No stationary policy beats `optQ`. Proved with the comparison principle L6. -/
+/-- **T1 (ii). No stationary policy beats `Q*`.**
+
+In words. Every stationary policy has scores at most `Q*`, in every state and for every action.
+
+Formula. `Q^π ≤ Q*` for every stationary policy `π`.
+
+Source. Book Theorem 1.8, here among stationary policies, proved with the comparison principle
+L6. Goal 0 covers all policies, including those that remember the past (T8). -/
 theorem qValue_le_optQ (π : StationaryPolicy S A) : M.qValue π ≤ M.optQ := by
   have hx : M.evalOpQ π M.optQ ≤ M.optQ := by
     have h := M.evalOpQ_le_optOp π M.optQ
@@ -645,7 +779,13 @@ theorem value_le_optV (π : StationaryPolicy S A) : M.value π ≤ M.optV := by
         intro a _
         exact (M.qValue_le_optQ π s a).trans (le_maxQ M.optQ s a)
 
-/-- **T1 (iii).** `optQ` is the only fixed point of `optOp`. -/
+/-- **T1 (iii). `Q*` is the only solution of the Bellman optimality equation.**
+
+In words. Any function that satisfies the Bellman optimality equation is `Q*`.
+
+Formula. If `T Q = Q`, then `Q = Q*`.
+
+Source. Book Theorem 1.8, uniqueness. Slide 72, Banach's fixed point. -/
 theorem eq_optQ_of_optOp_eq {Q : S → A → ℝ} (h : M.optOp Q = Q) : Q = M.optQ :=
   M.contractingWith_optOp.fixedPoint_unique h
 
@@ -703,7 +843,14 @@ theorem optQ_greedy_sub_value [DecidableEq A] (Q : S → A → ℝ) (s : S) :
   simp only [mul_sub, Finset.sum_sub_distrib]
   ring
 
-/-- **L10.** Error amplification for greedy policies. Book Lemma 1.11. -/
+/-- **L10. Acting greedily on an approximate `Q`.**
+
+In words. If `Q` is close to `Q*`, the greedy policy of `Q` is nearly optimal, with an error at
+most twice the distance divided by `1 - γ`.
+
+Formula. `V^{π_Q}(s) ≥ V*(s) - 2 ‖Q - Q*‖_∞ / (1 - γ)`, where `π_Q` is greedy for `Q`.
+
+Source. Book Lemma 1.11. -/
 theorem optV_sub_le_value_greedy [DecidableEq A] (Q : S → A → ℝ) (s : S) :
     M.optV s - 2 * dist Q M.optQ / (1 - (M.γ : ℝ)) ≤
       M.value (StationaryPolicy.ofDet (greedy Q)) s := by
@@ -752,7 +899,14 @@ theorem optV_sub_le_value_greedy [DecidableEq A] (Q : S → A → ℝ) (s : S) :
 /-- Value iteration started from zero. -/
 def valueIteration (k : ℕ) : S → A → ℝ := M.optOp^[k] 0
 
-/-- **T2.** Value iteration converges geometrically. Book Theorem 1.12. -/
+/-- **T2. Value iteration converges.**
+
+In words. Starting from zero and applying the Bellman optimality update `k` times gives a
+Q-function within `γ^k ‖r‖ / (1 - γ)` of `Q*`.
+
+Formula. `‖Q_k - Q*‖_∞ ≤ γ^k ‖r‖_∞ / (1 - γ)`, where `Q_k = T^k 0`.
+
+Source. Book Theorem 1.12. -/
 theorem dist_valueIteration_le (k : ℕ) :
     dist (M.valueIteration k) M.optQ ≤ (M.γ : ℝ) ^ k * ‖M.r‖ / (1 - (M.γ : ℝ)) := by
   have h := (M.contractingWith_optOp.2.iterate k).dist_le_mul 0 M.optQ
@@ -844,7 +998,13 @@ theorem policyIteration_succ [DecidableEq A] (d₀ : S → A) (k : ℕ) :
   unfold policyIteration
   rw [Function.iterate_succ_apply']
 
-/-- **L11.** One optimality step does not decrease a Q-function. Book Lemma 1.13, part 1. -/
+/-- **L11. Policy improvement, one step.**
+
+In words. One Bellman optimality step never lowers the scores of a policy.
+
+Formula. `Q^π ≤ T Q^π`.
+
+Source. Book Lemma 1.13, part 1. -/
 theorem qValue_le_optOp_qValue (π : StationaryPolicy S A) :
     M.qValue π ≤ M.optOp (M.qValue π) := by
   have h := M.evalOpQ_le_optOp π (M.qValue π)
@@ -901,7 +1061,14 @@ theorem dist_policyIteration_succ_le [DecidableEq A] (d₀ : S → A) (k : ℕ) 
   have h3 := le_abs_self (M.optQ s a - M.optOp (M.qValue (StationaryPolicy.ofDet d)) s a)
   linarith
 
-/-- **T3.** Policy iteration converges geometrically. Book Theorem 1.14. -/
+/-- **T3. Policy iteration converges.**
+
+In words. After `k` rounds of policy iteration, the scores of the current policy are within
+`2 γ^k ‖r‖ / (1 - γ)` of `Q*`.
+
+Formula. `‖Q* - Q^{π_k}‖_∞ ≤ 2 γ^k ‖r‖_∞ / (1 - γ)`.
+
+Source. Book Theorem 1.14. -/
 theorem dist_policyIteration_le [DecidableEq A] (d₀ : S → A) (k : ℕ) :
     dist M.optQ (M.qValue (StationaryPolicy.ofDet (M.policyIteration d₀ k))) ≤
       2 * (M.γ : ℝ) ^ k * ‖M.r‖ / (1 - (M.γ : ℝ)) := by
@@ -934,7 +1101,14 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **D8.** The advantage function. Book Section 1.5. -/
+/-- **D8. The advantage function.**
+
+In words. How much better it is to play action `a` in state `s` and then follow `π`, than to
+follow `π` from the start.
+
+Formula. `A^π(s, a) = Q^π(s, a) - V^π(s)`.
+
+Source. Book Section 1.5. -/
 def advantage (π : StationaryPolicy S A) : S → A → ℝ :=
   fun s a => M.qValue π s a - M.value π s
 
@@ -947,9 +1121,15 @@ theorem avg_qValue_eq_evalOp (π π' : StationaryPolicy S A) (s : S) :
   refine Finset.sum_congr rfl fun a _ => ?_
   ring
 
-/-- **L12.** Performance difference, value form. Book Lemma 1.16 without occupancy measures.
-The difference of two values is the value of the first policy once the reward is replaced
-by the advantage of the second. -/
+/-- **L12. Performance difference.**
+
+In words. The difference of two values is the value of the first policy once the reward is
+replaced by the advantage of the second.
+
+Formula. `V^π - V^{π'}` is the value of `π` with reward `A^{π'}`, that is
+`V^π(s) - V^{π'}(s) = E^π[∑_t γ^t A^{π'}(S_t, A_t) | S_0 = s]`.
+
+Source. Book Lemma 1.16, written without occupancy measures. -/
 theorem value_sub_value_eq (π π' : StationaryPolicy S A) :
     M.value π - M.value π' = (M.withReward (M.advantage π')).value π := by
   apply (M.withReward (M.advantage π')).eq_value_of_evalOp_eq
@@ -973,8 +1153,14 @@ theorem value_sub_value_eq (π π' : StationaryPolicy S A) :
   rw [hsplit, h2, h3, h4]
   linarith
 
-/-- **L13.** A policy whose averaged advantage over `π'` is nonnegative is at least as good
-as `π'`. -/
+/-- **L13. Policy improvement.**
+
+In words. If in every state the policy `π` chooses actions that are, on average, at least as
+good as `π'` judges them, then `π` is at least as good as `π'` everywhere.
+
+Formula. If `∑_a π(a | s) A^{π'}(s, a) ≥ 0` for every `s`, then `V^{π'} ≤ V^π`.
+
+Source. A consequence of book Lemma 1.16. -/
 theorem value_le_value_of_avg_advantage_nonneg {π π' : StationaryPolicy S A}
     (h : 0 ≤ π.avg (M.advantage π')) : M.value π' ≤ M.value π := by
   have hpd := M.value_sub_value_eq π π'
@@ -1014,8 +1200,16 @@ namespace FiniteMDP
 
 variable (M : FiniteMDP S A)
 
-/-- **L14.** Simulation lemma, operator form. Book Lemmas 2.2 and 2.3. The MDP `M'` has the
-same rewards and discount as `M` and its own transitions. -/
+/-- **L14. The simulation lemma.**
+
+In words. Two worlds with the same rewards and discount but different transitions give
+Q-functions whose difference is itself a Q-function, with the gap in transitions as reward.
+
+Formula. `Q^π - Q'^π` is the Q-function of `π` in `M'` with reward
+`γ ∑_{s'} (P(s' | s, a) - P'(s' | s, a)) V^π(s')`.
+
+Source. Book Lemmas 2.2 and 2.3. The MDP `M'` has the same rewards and discount as `M` and its
+own transitions. -/
 theorem qValue_sub_qValue_eq (M' : FiniteMDP S A) (hr : M'.r = M.r) (hγ : M'.γ = M.γ)
     (π : StationaryPolicy S A) :
     M.qValue π - M'.qValue π =
@@ -1088,8 +1282,15 @@ theorem norm_qValue_sub_qValue_le (M' : FiniteMDP S A) (hr : M'.r = M.r) (hγ : 
         exact mul_le_mul_of_nonneg_right hb (inv_nonneg.mpr hpos.le)
     _ = (M.γ : ℝ) / (1 - (M.γ : ℝ)) * δ * ‖M.value π‖ := by ring
 
-/-- **L15.** Planning in a perturbed model, optimal Q-functions. Book Proposition 2.1, third
-bullet. Accuracy is only needed for the two optimal policies. -/
+/-- **L15. Planning in a slightly wrong model.**
+
+In words. If two worlds give close scores to each other's optimal policies, then their optimal
+Q-functions are close too. Accuracy is only needed for those two policies.
+
+Formula. If `‖Q^{π*}_M - Q^{π*}_{M'}‖ ≤ ε` and `‖Q^{π'*}_M - Q^{π'*}_{M'}‖ ≤ ε`, where `π*` and
+`π'*` are optimal in `M` and `M'`, then `‖Q*_M - Q*_{M'}‖ ≤ ε`.
+
+Source. Book Proposition 2.1, third bullet. -/
 theorem dist_optQ_le_of_dist_le [DecidableEq A] (M' : FiniteMDP S A) {ε : ℝ}
     (h₁ : dist (M.qValue (StationaryPolicy.ofDet M.optPolicy))
       (M'.qValue (StationaryPolicy.ofDet M.optPolicy)) ≤ ε)
