@@ -350,9 +350,9 @@ theorem markovProb_nonneg (t : ℕ) (s : S) (a : A) : 0 ≤ M.markovProb π s₀
 theorem sum_markovProb (t : ℕ) (s : S) : ∑ a, M.markovProb π s₀ t s a = 1 := by
   unfold markovProb
   by_cases h : M.stateProb π s₀ t s = 0
-  · simp only [if_pos h, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
+  · simp only [ite_eq_left h, Finset.sum_const, Finset.card_univ, nsmul_eq_mul]
     exact mul_inv_cancel₀ (Nat.cast_ne_zero.mpr Fintype.card_ne_zero)
-  · simp only [if_neg h]
+  · simp only [ite_eq_right h]
     rw [← Finset.sum_div, M.sum_occ_eq_stateProb π s₀ t s, div_self h]
 
 /-- **T7.** The Markov policy of Step 1. At time `t` in state `s` it plays each action with the
