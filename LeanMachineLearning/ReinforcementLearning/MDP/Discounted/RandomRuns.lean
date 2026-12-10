@@ -25,6 +25,13 @@ Step 2 defines the value over random runs (D17), the average over LML's trajecto
 the discounted sum of rewards, and proves that along almost every run the reward of each round
 is the reward of its state and action (L26), with LML's `IsDeterministicEnv.feedback_ae_eq`.
 
+Step 3 proves L27, that the probability over random runs of a history of states and actions,
+together with the current state, is goal 0's history probability `histProb` (D12). The proof
+is an induction over time. One step of a run multiplies the probability by the chance of the
+action and the chance of the next state, which is the recursion of `histProb`. Each factor comes
+from one general fact, `measure_inter_eq_mul_of_hasCondDistrib`, about probabilities under a
+conditional law, applied to LML's `IT.hasCondDistrib_obs` and `IT.hasCondDistrib_action`.
+
 Labels such as D15 refer to the goal 4 blueprint. The main statement of every piece has a
 comment in three parts, in words, as a formula, and its source.
 -/
@@ -55,6 +62,43 @@ theorem pmfOfVec_apply {X : Type*} [Fintype X] (p : X → ℝ) (h0 : ∀ x, 0 �
 def histPairs {S A : Type*} {n : ℕ} (h : Hist S A ℝ n) : Fin n → S × A :=
   fun i => ((h i).obs, (h i).action)
 
+theorem measurable_histPairs {S A : Type*} [MeasurableSpace S] [MeasurableSpace A] (n : ℕ) :
+    Measurable fun h : Hist S A ℝ n => histPairs h := by
+  change Measurable fun h : Hist S A ℝ n => fun i : Fin n => ((h i).obs, (h i).action)
+  fun_prop
+
+/-- The first `k + 1` pairs of a run are `past` when the first `k` pairs are the first part of
+`past`, and the state and the action at time `k` are its last pair. -/
+theorem setOf_histPairs_succ {S A : Type*} (k : ℕ) (past : Fin (k + 1) → S × A) :
+    {ω : ℕ → Round S A ℝ | histPairs (IT.hist (k + 1) ω) = past} =
+      {ω | histPairs (IT.hist k ω) = Fin.init past ∧ IT.obs k ω = (past (Fin.last k)).1} ∩
+        {ω | IT.action k ω = (past (Fin.last k)).2} := by
+  ext ω
+  simp only [Set.mem_ofPred_eq, Set.mem_inter_iff]
+  constructor
+  · rintro rfl
+    exact ⟨⟨rfl, rfl⟩, rfl⟩
+  · rintro ⟨⟨h1, h2⟩, h3⟩
+    funext i
+    induction i using Fin.lastCases with
+    | last => exact Prod.ext h2 h3
+    | cast j => exact congrFun h1 j
+
+/-- A probability under a conditional law. If `Y` has the conditional law `κ` given `X`, and
+`κ` gives the set `C` the same mass `c` at every point of `B`, then the probability that
+`X ∈ B` and `Y ∈ C` is the probability that `X ∈ B`, times `c`. -/
+theorem measure_inter_eq_mul_of_hasCondDistrib {Ω α β : Type*} {mΩ : MeasurableSpace Ω}
+    {mα : MeasurableSpace α} {mβ : MeasurableSpace β} {P : Measure Ω} [IsFiniteMeasure P]
+    {X : Ω → α} {Y : Ω → β} {κ : Kernel α β} [IsSFiniteKernel κ]
+    (h : HasCondDistrib Y X κ P) (hX : Measurable X) (hY : Measurable Y) {B : Set α}
+    {C : Set β} (hB : MeasurableSet B) (hC : MeasurableSet C) {c : ℝ≥0∞}
+    (hc : ∀ x ∈ B, κ x C = c) :
+    P (X ⁻¹' B ∩ Y ⁻¹' C) = P (X ⁻¹' B) * c := by
+  have h1 : P (X ⁻¹' B ∩ Y ⁻¹' C) = P.map (fun ω => (X ω, Y ω)) (B ×ˢ C) := by
+    rw [Measure.map_apply (hX.prodMk hY) (hB.prod hC), Set.mk_preimage_prod]
+  rw [h1, h.map_eq, Measure.compProd_apply_prod hB hC, setLIntegral_congr_fun hB hc,
+    setLIntegral_const, Measure.map_apply hX hB, mul_comm]
+
 end Helpers
 
 /-! ### Our world and our policies inside LML -/
@@ -76,6 +120,11 @@ def transKernel (k : ℕ) : Kernel (S × A) S :=
 instance (k : ℕ) : IsMarkovKernel (M.transKernel k) :=
   ⟨fun _ => by simp only [transKernel, Kernel.coe_mk]; infer_instance⟩
 
+theorem transKernel_apply_singleton (k : ℕ) (s : S) (a : A) (s' : S) :
+    M.transKernel k (s, a) {s'} = ENNReal.ofReal (M.P k s a s') := by
+  rw [transKernel, Kernel.coe_mk, PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton s')]
+  rfl
+
 /-- The observation kernels of the environment. At time `0` the state is `s₀`, and at time
 `k + 1` it is drawn from `P_k` given the state and the action of the last round. -/
 def obsKernel (s₀ : S) : (n : ℕ) → Kernel (Hist S A ℝ n) S
@@ -87,11 +136,18 @@ def obsKernel (s₀ : S) : (n : ℕ) → Kernel (Hist S A ℝ n) S
 instance (s₀ : S) (n : ℕ) : IsMarkovKernel (M.obsKernel s₀ n) := by
   cases n <;> simp only [obsKernel] <;> infer_instance
 
+theorem obsKernel_succ_apply (s₀ : S) (k : ℕ) (h : Hist S A ℝ (k + 1)) (s' : S) :
+    M.obsKernel s₀ (k + 1) h {s'} =
+      ENNReal.ofReal (M.P k (histPairs h (Fin.last k)).1 (histPairs h (Fin.last k)).2 s') := by
+  rw [obsKernel, Kernel.comap_apply]
+  exact M.transKernel_apply_singleton k _ _ s'
+
 /-- The reward function of the environment at time `n`. The feedback of a round is the reward
 of its state and action. -/
 def rewardFun (n : ℕ) : (Hist S A ℝ n × S) × A → ℝ := fun x => M.r n x.1.2 x.2
 
-theorem measurable_rewardFun (n : ℕ) : Measurable (M.rewardFun n) :=
+omit [Fintype A] in
+theorem measurable_rewardFun [Finite A] (n : ℕ) : Measurable (M.rewardFun n) :=
   Measurable.comp (g := fun sa : S × A => M.r n sa.1 sa.2)
     (f := fun x : (Hist S A ℝ n × S) × A => (x.1.2, x.2)) Measurable.of_discrete (by fun_prop)
 
@@ -133,6 +189,11 @@ def actionKernel (n : ℕ) : Kernel ((Fin n → S × A) × S) A :=
 instance (n : ℕ) : IsMarkovKernel (π.actionKernel n) :=
   ⟨fun _ => by simp only [actionKernel, Kernel.coe_mk]; infer_instance⟩
 
+theorem actionKernel_apply_singleton (n : ℕ) (past : Fin n → S × A) (s : S) (a : A) :
+    π.actionKernel n (past, s) {a} = ENNReal.ofReal (π.prob n past s a) := by
+  rw [actionKernel, Kernel.coe_mk, PMF.toMeasure_apply_singleton _ _ (measurableSet_singleton a)]
+  rfl
+
 /-- **D16. Our policy as an LML algorithm.**
 
 In words. The algorithm plays each action with the probability that the policy gives, after the
@@ -150,6 +211,9 @@ def toAlgorithm : Algorithm S A ℝ where
 theorem toAlgorithm_policy_apply (n : ℕ) (h : Hist S A ℝ n) (s : S) :
     π.toAlgorithm.policy n (h, s) = π.actionKernel n (histPairs h, s) :=
   rfl
+
+instance (n : ℕ) : IsMarkovKernel (π.toAlgorithm.policy n) :=
+  π.toAlgorithm.isMarkovKernel_policy n
 
 end HistoryPolicy
 
@@ -191,6 +255,95 @@ theorem abs_feedback_le (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
   filter_upwards [M.feedback_ae_eq π s₀ t] with ω hω
   rw [hω]
   exact M.abs_r_le t _ _
+
+/-! ### The law of the past and the current state -/
+
+/-- One step of a run, the state. Given the earlier pairs `past`, the state at time `n` has the
+probability `c` that the observation kernel gives it after `past`. -/
+theorem measure_hist_obs_eq_mul (π : HistoryPolicy S A) (s₀ : S) (n : ℕ)
+    (past : Fin n → S × A) (s : S) {c : ℝ≥0∞}
+    (hc : ∀ h : Hist S A ℝ n, histPairs h = past → M.obsKernel s₀ n h {s} = c) :
+    trajMeasure π.toAlgorithm (M.toEnvironment s₀)
+        {ω | histPairs (IT.hist n ω) = past ∧ IT.obs n ω = s} =
+      trajMeasure π.toAlgorithm (M.toEnvironment s₀) {ω | histPairs (IT.hist n ω) = past} *
+        c := by
+  have h := IT.hasCondDistrib_obs π.toAlgorithm (M.toEnvironment s₀) n
+  rw [toEnvironment_obs] at h
+  exact measure_inter_eq_mul_of_hasCondDistrib h (IT.measurable_hist n) (IT.measurable_obs n)
+    (measurable_histPairs n (measurableSet_singleton past)) (measurableSet_singleton s) hc
+
+/-- One step of a run, the action. Given the earlier pairs `past` and the current state `s`,
+the action `a` has the probability `π_k(a | past, s)`. -/
+theorem measure_hist_obs_action (π : HistoryPolicy S A) (s₀ : S) (k : ℕ)
+    (past : Fin k → S × A) (s : S) (a : A) :
+    trajMeasure π.toAlgorithm (M.toEnvironment s₀)
+        ({ω | histPairs (IT.hist k ω) = past ∧ IT.obs k ω = s} ∩ {ω | IT.action k ω = a}) =
+      trajMeasure π.toAlgorithm (M.toEnvironment s₀)
+          {ω | histPairs (IT.hist k ω) = past ∧ IT.obs k ω = s} *
+        ENNReal.ofReal (π.prob k past s a) := by
+  have hB : MeasurableSet {x : Hist S A ℝ k × S | histPairs x.1 = past ∧ x.2 = s} :=
+    ((measurable_histPairs k).comp measurable_fst (measurableSet_singleton past)).inter
+      (measurable_snd (measurableSet_singleton s))
+  refine measure_inter_eq_mul_of_hasCondDistrib
+    (IT.hasCondDistrib_action π.toAlgorithm (M.toEnvironment s₀) k)
+    ((IT.measurable_hist k).prodMk (IT.measurable_obs k)) (IT.measurable_action k) hB
+    (measurableSet_singleton a) fun x hx => ?_
+  obtain ⟨h1, h2⟩ := hx
+  change π.actionKernel k (histPairs x.1, x.2) {a} = _
+  rw [h1, h2, π.actionKernel_apply_singleton]
+
+variable [DecidableEq S]
+
+theorem histProb_zero (π : HistoryPolicy S A) (s₀ : S) (past : Fin 0 → S × A) (s : S) :
+    M.histProb π s₀ 0 past s = if s = s₀ then 1 else 0 :=
+  rfl
+
+theorem histProb_succ (π : HistoryPolicy S A) (s₀ : S) (k : ℕ) (past : Fin (k + 1) → S × A)
+    (s : S) :
+    M.histProb π s₀ (k + 1) past s =
+      M.histProb π s₀ k (Fin.init past) (past (Fin.last k)).1 *
+        π.prob k (Fin.init past) (past (Fin.last k)).1 (past (Fin.last k)).2 *
+        M.P k (past (Fin.last k)).1 (past (Fin.last k)).2 s :=
+  rfl
+
+theorem obsKernel_zero_apply (s₀ : S) (h : Hist S A ℝ 0) (s : S) :
+    M.obsKernel s₀ 0 h {s} = ENNReal.ofReal (if s = s₀ then 1 else 0) := by
+  rw [obsKernel, Kernel.const_apply, Measure.dirac_apply]
+  by_cases hs : s = s₀
+  · subst hs
+    simp
+  · simp [hs, Ne.symm hs]
+
+/-- **L27. The law of the past and the current state.**
+
+In words. The probability that a random run has made exactly the states and actions `past` by
+time `t` and is in state `s` at time `t` is the probability of that history in goal 0.
+
+Formula. `Pr_runs((S_0, A_0), …, (S_{t-1}, A_{t-1}) = past, S_t = s) = Pr^π_{s₀}(past, s)`.
+
+Source. Slide 70, equation (1), where the probability of a history is the product of the
+chances of the actions and of the next states. Our own proof, by induction over time, from
+LML's conditional laws `IT.hasCondDistrib_obs` and `IT.hasCondDistrib_action`. -/
+theorem measure_hist_eq (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) (past : Fin t → S × A)
+    (s : S) :
+    trajMeasure π.toAlgorithm (M.toEnvironment s₀)
+        {ω | histPairs (IT.hist t ω) = past ∧ IT.obs t ω = s} =
+      ENNReal.ofReal (M.histProb π s₀ t past s) := by
+  induction t generalizing s with
+  | zero =>
+    rw [M.measure_hist_obs_eq_mul π s₀ 0 past s (c := ENNReal.ofReal (if s = s₀ then 1 else 0))
+      fun h _ => M.obsKernel_zero_apply s₀ h s]
+    have huniv : {ω : ℕ → Round S A ℝ | histPairs (IT.hist 0 ω) = past} = Set.univ :=
+      Set.eq_univ_of_forall fun ω =>
+        show histPairs (IT.hist 0 ω) = past from Subsingleton.elim _ _
+    rw [huniv, measure_univ, one_mul, histProb_zero]
+  | succ k ih =>
+    rw [M.measure_hist_obs_eq_mul π s₀ (k + 1) past s
+        (c := ENNReal.ofReal (M.P k (past (Fin.last k)).1 (past (Fin.last k)).2 s))
+        fun h hh => by rw [M.obsKernel_succ_apply, hh],
+      setOf_histPairs_succ, M.measure_hist_obs_action, ih, histProb_succ,
+      ENNReal.ofReal_mul (mul_nonneg (M.histProb_nonneg π s₀ k _ _) (π.nonneg k _ _ _)),
+      ENNReal.ofReal_mul (M.histProb_nonneg π s₀ k _ _)]
 
 end TimeVaryingMDP
 
