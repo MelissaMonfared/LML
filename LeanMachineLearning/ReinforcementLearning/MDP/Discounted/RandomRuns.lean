@@ -32,6 +32,11 @@ action and the chance of the next state, which is the recursion of `histProb`. E
 from one general fact, `measure_inter_eq_mul_of_hasCondDistrib`, about probabilities under a
 conditional law, applied to LML's `IT.hasCondDistrib_obs` and `IT.hasCondDistrib_action`.
 
+Step 4 proves L28, that the average reward at each time over random runs is goal 0's expected
+reward `expReward`, by adding L27 over all pasts, and L29, that the average of the discounted
+sum of rewards is the discounted sum of the averages. The rewards are bounded, so Mathlib's
+`integral_tsum_of_summable_integral_norm` swaps the integral and the series.
+
 Labels such as D15 refer to the goal 4 blueprint. The main statement of every piece has a
 comment in three parts, in words, as a formula, and its source.
 -/
@@ -344,6 +349,124 @@ theorem measure_hist_eq (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) (past : Fi
       setOf_histPairs_succ, M.measure_hist_obs_action, ih, histProb_succ,
       ENNReal.ofReal_mul (mul_nonneg (M.histProb_nonneg π s₀ k _ _) (π.nonneg k _ _ _)),
       ENNReal.ofReal_mul (M.histProb_nonneg π s₀ k _ _)]
+
+/-! ### The expected reward at each time -/
+
+/-- The probability that a random run is in state `s` at time `t` and plays `a` is goal 0's
+state-action marginal, the sum of L27 over all pasts. -/
+theorem measure_obs_action_eq (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) (s : S) (a : A) :
+    trajMeasure π.toAlgorithm (M.toEnvironment s₀) {ω | IT.obs t ω = s ∧ IT.action t ω = a} =
+      ENNReal.ofReal (M.occ π s₀ t s a) := by
+  have hU : {ω : ℕ → Round S A ℝ | IT.obs t ω = s ∧ IT.action t ω = a} =
+      ⋃ past : Fin t → S × A,
+        ({ω | histPairs (IT.hist t ω) = past ∧ IT.obs t ω = s} ∩ {ω | IT.action t ω = a}) := by
+    ext ω
+    simp only [Set.mem_ofPred_eq, Set.mem_iUnion, Set.mem_inter_iff]
+    constructor
+    · rintro ⟨h1, h2⟩
+      exact ⟨histPairs (IT.hist t ω), ⟨rfl, h1⟩, h2⟩
+    · rintro ⟨_, ⟨_, h1⟩, h2⟩
+      exact ⟨h1, h2⟩
+  have hmeas : ∀ past : Fin t → S × A, MeasurableSet
+      ({ω : ℕ → Round S A ℝ | histPairs (IT.hist t ω) = past ∧ IT.obs t ω = s} ∩
+        {ω | IT.action t ω = a}) := fun past =>
+    ((((measurable_histPairs t).comp (IT.measurable_hist t)) (measurableSet_singleton past)).inter
+      ((IT.measurable_obs t) (measurableSet_singleton s))).inter
+      ((IT.measurable_action t) (measurableSet_singleton a))
+  have hdisj : Pairwise (Function.onFun Disjoint fun past : Fin t → S × A =>
+      ({ω : ℕ → Round S A ℝ | histPairs (IT.hist t ω) = past ∧ IT.obs t ω = s} ∩
+        {ω | IT.action t ω = a})) := by
+    intro p q hpq
+    show Disjoint _ _
+    exact Set.disjoint_left.mpr fun ω hp hq => hpq (hp.1.1.symm.trans hq.1.1)
+  rw [hU, measure_iUnion hdisj hmeas, tsum_fintype]
+  simp only [M.measure_hist_obs_action, M.measure_hist_eq]
+  rw [occ, ENNReal.ofReal_sum_of_nonneg fun past _ =>
+    mul_nonneg (M.histProb_nonneg π s₀ t past s) (π.nonneg t past s a)]
+  refine Finset.sum_congr rfl fun past _ => ?_
+  rw [ENNReal.ofReal_mul (M.histProb_nonneg π s₀ t past s)]
+
+/-- **L28. The expected reward at each time.**
+
+In words. Averaged over random runs, the reward at time `t` is goal 0's expected reward at time
+`t`, the reward of each state and action weighted by the chance of being there.
+
+Formula. `E_runs[R_t] = ∑_{s,a} p^π_t(s, a) r_t(s, a)`.
+
+Source. Our own step. The book and the slides use it without proof when they pass from the
+expectation to sums over states and actions. -/
+theorem integral_feedback_eq (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
+    ∫ ω, IT.feedback t ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)) =
+      M.expReward π s₀ t := by
+  have hZ : Measurable fun ω : ℕ → Round S A ℝ => (IT.obs t ω, IT.action t ω) :=
+    (IT.measurable_obs t).prodMk (IT.measurable_action t)
+  have h1 : ∫ ω, IT.feedback t ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)) =
+      ∫ z, M.r t z.1 z.2 ∂((trajMeasure π.toAlgorithm (M.toEnvironment s₀)).map
+        fun ω => (IT.obs t ω, IT.action t ω)) := by
+    rw [integral_map hZ.aemeasurable
+      (Measurable.of_discrete (f := fun z : S × A => M.r t z.1 z.2)).aestronglyMeasurable]
+    exact integral_congr_ae (M.feedback_ae_eq π s₀ t)
+  have h2 : ∫ z, M.r t z.1 z.2 ∂((trajMeasure π.toAlgorithm (M.toEnvironment s₀)).map
+        fun ω => (IT.obs t ω, IT.action t ω)) =
+      ∑ z : S × A, ((trajMeasure π.toAlgorithm (M.toEnvironment s₀)).map
+        fun ω => (IT.obs t ω, IT.action t ω)).real {z} • M.r t z.1 z.2 :=
+    integral_fintype Integrable.of_finite
+  rw [h1, h2, Fintype.sum_prod_type, expReward]
+  refine Finset.sum_congr rfl fun s _ => Finset.sum_congr rfl fun a _ => ?_
+  rw [smul_eq_mul, measureReal_def, Measure.map_apply hZ (measurableSet_singleton _),
+    ← Set.singleton_prod_singleton]
+  change (trajMeasure π.toAlgorithm (M.toEnvironment s₀)
+    {ω | IT.obs t ω = s ∧ IT.action t ω = a}).toReal * M.r t s a = M.occ π s₀ t s a * M.r t s a
+  rw [M.measure_obs_action_eq π s₀ t s a, ENNReal.toReal_ofReal (M.occ_nonneg π s₀ t s a)]
+
+/-! ### The average of the sum is the sum of the averages -/
+
+omit [DecidableEq S] in
+theorem integrable_feedback (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
+    Integrable (IT.feedback t) (trajMeasure π.toAlgorithm (M.toEnvironment s₀)) :=
+  Integrable.of_bound (IT.measurable_feedback t).aestronglyMeasurable M.R (by
+    filter_upwards [M.abs_feedback_le π s₀ t] with ω hω
+    rwa [Real.norm_eq_abs])
+
+omit [DecidableEq S] in
+theorem integral_norm_feedback_le (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
+    ∫ ω, ‖(M.γ : ℝ) ^ t * IT.feedback t ω‖ ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)) ≤
+      (M.γ : ℝ) ^ t * M.R := by
+  have hb : ∀ᵐ ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)),
+      ‖‖(M.γ : ℝ) ^ t * IT.feedback t ω‖‖ ≤ (M.γ : ℝ) ^ t * M.R := by
+    filter_upwards [M.abs_feedback_le π s₀ t] with ω hω
+    rw [norm_norm, Real.norm_eq_abs, abs_mul, abs_pow, NNReal.abs_eq]
+    exact mul_le_mul_of_nonneg_left hω (pow_nonneg M.gamma_nonneg t)
+  calc ∫ ω, ‖(M.γ : ℝ) ^ t * IT.feedback t ω‖ ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀))
+      ≤ ‖∫ ω, ‖(M.γ : ℝ) ^ t * IT.feedback t ω‖
+          ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀))‖ := Real.le_norm_self _
+    _ ≤ (M.γ : ℝ) ^ t * M.R * (trajMeasure π.toAlgorithm (M.toEnvironment s₀)).real Set.univ :=
+      norm_integral_le_of_norm_le_const hb
+    _ = (M.γ : ℝ) ^ t * M.R := by rw [probReal_univ, mul_one]
+
+omit [DecidableEq S] in
+/-- **L29. The average of the sum is the sum of the averages.**
+
+In words. The value over random runs can be computed one time at a time. Average the reward of
+each time over the runs, discount it, and add up.
+
+Formula. `E[∑_t γ^t R_t] = ∑_t γ^t E[R_t]`.
+
+Source. On paper this swap is usually made without comment. Here it holds because the rewards
+are bounded by `R`, so the series of the averages of `γ^t |R_t|` is at most `R / (1 - γ)`. -/
+theorem runValue_eq_tsum (π : HistoryPolicy S A) (s₀ : S) :
+    M.runValue π s₀ = ∑' t, (M.γ : ℝ) ^ t *
+      ∫ ω, IT.feedback t ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)) := by
+  have hint : ∀ t, Integrable (fun ω => (M.γ : ℝ) ^ t * IT.feedback t ω)
+      (trajMeasure π.toAlgorithm (M.toEnvironment s₀)) :=
+    fun t => (M.integrable_feedback π s₀ t).const_mul _
+  have hsum : Summable fun t => ∫ ω, ‖(M.γ : ℝ) ^ t * IT.feedback t ω‖
+      ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)) :=
+    Summable.of_nonneg_of_le (fun t => integral_nonneg fun ω => norm_nonneg _)
+      (M.integral_norm_feedback_le π s₀)
+      ((summable_geometric_of_lt_one M.gamma_nonneg M.gamma_lt_one).mul_right M.R)
+  rw [runValue, ← integral_tsum_of_summable_integral_norm hint hsum]
+  exact tsum_congr fun t => integral_const_mul _ _
 
 end TimeVaryingMDP
 
