@@ -37,6 +37,11 @@ reward `expReward`, by adding L27 over all pasts, and L29, that the average of t
 sum of rewards is the discounted sum of the averages. The rewards are bounded, so Mathlib's
 `integral_tsum_of_summable_integral_norm` swaps the integral and the series.
 
+Step 5 proves T10, that the value over random runs is goal 0's value, and T11, Theorems A and B
+of goal 0 for the value of slide 64. In an MDP no policy beats the optimal stationary policy,
+and in a world that changes over time no policy beats the optimal Markov policy, when values
+are averages over random runs.
+
 Labels such as D15 refer to the goal 4 blueprint. The main statement of every piece has a
 comment in three parts, in words, as a formula, and its source.
 -/
@@ -468,8 +473,112 @@ theorem runValue_eq_tsum (π : HistoryPolicy S A) (s₀ : S) :
   rw [runValue, ← integral_tsum_of_summable_integral_norm hint hsum]
   exact tsum_congr fun t => integral_const_mul _ _
 
+/-- **T10. The two values agree.**
+
+In words. The value of a policy as the average discounted reward over LML's random runs, the
+definition on slide 64, is the value that goal 0 computes step by step from probabilities.
+
+Formula. `E_runs[∑_t γ^t R_t] = ∑_t γ^t ∑_{s,a} p^π_t(s, a) r_t(s, a) = V^π(s₀)`.
+
+Source. Slide 64 against goal 0's D13. On paper this is linearity of expectation (L28) together
+with swapping the average and the infinite sum (L29). -/
+theorem runValue_eq_histValue (π : HistoryPolicy S A) (s₀ : S) :
+    M.runValue π s₀ = M.histValue π s₀ := by
+  rw [M.runValue_eq_tsum, histValue]
+  exact tsum_congr fun t => by rw [M.integral_feedback_eq π s₀ t]
+
 end TimeVaryingMDP
 
 end World
+
+/-! ### Theorems A and B over random runs -/
+
+section TheoremsAB
+
+variable {S A : Type*} [Fintype S] [Fintype A] [Nonempty A]
+  [MeasurableSpace S] [MeasurableSingletonClass S] [MeasurableSpace A] [MeasurableSingletonClass A]
+
+namespace FiniteMDP
+
+variable (M : FiniteMDP S A)
+
+/-- **T11, Theorem A over random runs.**
+
+In words. In an MDP, no policy, not even one that remembers the past, has a larger value over
+random runs than `V*`.
+
+Formula. `E_runs[∑_t γ^t R_t] ≤ V*(s₀)` for every policy that remembers the past.
+
+Source. Slide 68, Theorem A, with the value of slide 64. Book Theorem 1.7. -/
+theorem runValue_le_optV (π : HistoryPolicy S A) (s₀ : S) :
+    M.toTimeVarying.runValue π s₀ ≤ M.optV s₀ := by
+  classical
+  rw [M.toTimeVarying.runValue_eq_histValue]
+  exact M.histValue_le_optV π s₀
+
+/-- **T11.** Over random runs, the optimal stationary policy reaches `V*`. -/
+theorem runValue_optPolicy [DecidableEq A] (s₀ : S) :
+    M.toTimeVarying.runValue (StationaryPolicy.ofDet M.optPolicy).toMarkov.toHistory s₀ =
+      M.optV s₀ := by
+  classical
+  rw [M.toTimeVarying.runValue_eq_histValue]
+  exact M.histValue_optPolicy s₀
+
+/-- **T11.** `V*(s₀)` is the best value over random runs among all policies, which is the book's
+own definition of the optimal value. -/
+theorem optV_eq_iSup_runValue (s₀ : S) :
+    M.optV s₀ = ⨆ π : HistoryPolicy S A, M.toTimeVarying.runValue π s₀ := by
+  classical
+  simp only [M.toTimeVarying.runValue_eq_histValue]
+  exact M.optV_eq_iSup_histValue s₀
+
+/-- **T11.** Theorem A over random runs, as an existence statement. Some stationary policy is
+optimal among all policies, at every start state. -/
+theorem exists_optimal_stationary_runs :
+    ∃ π : StationaryPolicy S A, ∀ (s₀ : S) (σ : HistoryPolicy S A),
+      M.toTimeVarying.runValue σ s₀ ≤ M.toTimeVarying.runValue π.toMarkov.toHistory s₀ := by
+  classical
+  obtain ⟨π, hπ⟩ := M.exists_optimal_stationary
+  exact ⟨π, fun s₀ σ => by simpa only [M.toTimeVarying.runValue_eq_histValue] using hπ s₀ σ⟩
+
+end FiniteMDP
+
+namespace TimeVaryingMDP
+
+variable (M : TimeVaryingMDP S A)
+
+/-- **T11, Theorem B over random runs.**
+
+In words. In a world that changes over time, no policy, not even one that remembers the past,
+has a larger value over random runs than `V*_0`.
+
+Formula. `E_runs[∑_t γ^t R_t] ≤ V*_0(s₀)` for every policy that remembers the past.
+
+Source. Slide 73, Theorem B, with the value of slide 64. -/
+theorem runValue_le_optValue (π : HistoryPolicy S A) (s₀ : S) :
+    M.runValue π s₀ ≤ M.optValue 0 s₀ := by
+  classical
+  rw [M.runValue_eq_histValue]
+  exact M.histValue_le_optValue π s₀
+
+/-- **T11.** Over random runs, the optimal Markov policy reaches `V*_0`. -/
+theorem runValue_greedyMarkov [DecidableEq A] (s₀ : S) :
+    M.runValue M.greedyMarkov.toHistory s₀ = M.optValue 0 s₀ := by
+  classical
+  rw [M.runValue_eq_histValue]
+  exact M.histValue_greedyMarkov s₀
+
+/-- **T11.** Theorem B over random runs, as an existence statement. Some Markov policy is
+optimal among all policies, at every start state. -/
+theorem exists_optimal_markov_runs :
+    ∃ μ : MarkovPolicy S A, ∀ (s₀ : S) (π : HistoryPolicy S A),
+      M.runValue π s₀ ≤ M.runValue μ.toHistory s₀ := by
+  classical
+  obtain ⟨μ, hμ⟩ := M.exists_optimal_markov
+  exact ⟨μ, fun s₀ π => by simpa only [M.runValue_eq_histValue] using hμ s₀ π⟩
+
+end TimeVaryingMDP
+
+end TheoremsAB
 
 end Learning
