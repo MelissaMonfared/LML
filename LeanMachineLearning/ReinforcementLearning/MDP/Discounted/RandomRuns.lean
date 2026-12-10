@@ -5,6 +5,7 @@ Authors: Melissa Monfared
 -/
 import LeanMachineLearning.ReinforcementLearning.MDP.Discounted.OptimalPolicy
 import LeanMachineLearning.SequentialLearning.IonescuTulceaSpace
+import LeanMachineLearning.SequentialLearning.Deterministic
 
 /-!
 # Values over random runs
@@ -17,7 +18,12 @@ LML builds for its bandits, the trajectory measure `trajMeasure` of
 
 Step 1 puts our worlds and policies inside LML. A world that changes over time becomes an LML
 environment whose observations are states and whose feedbacks are rewards (D15), and a policy
-that remembers the past becomes an LML algorithm (D16).
+that remembers the past becomes an LML algorithm (D16). The environment is one of LML's
+deterministic environments, `detEnvironment`, since its rewards are not random.
+
+Step 2 defines the value over random runs (D17), the average over LML's trajectory measure of
+the discounted sum of rewards, and proves that along almost every run the reward of each round
+is the reward of its state and action (L26), with LML's `IsDeterministicEnv.feedback_ae_eq`.
 
 Labels such as D15 refer to the goal 4 blueprint. The main statement of every piece has a
 comment in three parts, in words, as a formula, and its source.
@@ -81,16 +87,13 @@ def obsKernel (s₀ : S) : (n : ℕ) → Kernel (Hist S A ℝ n) S
 instance (s₀ : S) (n : ℕ) : IsMarkovKernel (M.obsKernel s₀ n) := by
   cases n <;> simp only [obsKernel] <;> infer_instance
 
-/-- The feedback kernels of the environment. The feedback of a round is its reward. -/
-def feedbackKernel (n : ℕ) : Kernel ((Hist S A ℝ n × S) × A) ℝ :=
-  Kernel.deterministic (fun x => M.r n x.1.2 x.2)
-    (Measurable.comp (g := fun sa : S × A => M.r n sa.1 sa.2)
-      (f := fun x : (Hist S A ℝ n × S) × A => (x.1.2, x.2))
-      Measurable.of_discrete (by fun_prop))
+/-- The reward function of the environment at time `n`. The feedback of a round is the reward
+of its state and action. -/
+def rewardFun (n : ℕ) : (Hist S A ℝ n × S) × A → ℝ := fun x => M.r n x.1.2 x.2
 
-instance (n : ℕ) : IsMarkovKernel (M.feedbackKernel n) := by
-  unfold feedbackKernel
-  infer_instance
+theorem measurable_rewardFun (n : ℕ) : Measurable (M.rewardFun n) :=
+  Measurable.comp (g := fun sa : S × A => M.r n sa.1 sa.2)
+    (f := fun x : (Hist S A ℝ n × S) × A => (x.1.2, x.2)) Measurable.of_discrete (by fun_prop)
 
 /-- **D15. Our world as an LML environment.**
 
@@ -99,20 +102,21 @@ the state and the action of the last round, and the feedback of every round is i
 
 Formula. `O_0 = s₀`, `O_{n+1} ~ P_n(· | O_n, A_n)` and `Y_n = r_n(O_n, A_n)`.
 
-Source. Slides 37 and 38 of Lecture 1, the agent and the environment. LML's bandit
-environments are built the same way. -/
-def toEnvironment (s₀ : S) : Environment S A ℝ where
-  obs := M.obsKernel s₀
-  feedback := M.feedbackKernel
-  isMarkovKernel_obs _ := inferInstance
-  isMarkovKernel_feedback _ := inferInstance
+Source. Slides 37 and 38 of Lecture 1, the agent and the environment. The environment is
+built with LML's `detEnvironment`, like LML's other environments whose feedback is not random. -/
+def toEnvironment (s₀ : S) : Environment S A ℝ :=
+  detEnvironment (M.obsKernel s₀) M.rewardFun M.measurable_rewardFun
+
+instance (s₀ : S) : IsDeterministicEnv (M.toEnvironment s₀) := by
+  unfold toEnvironment
+  infer_instance
 
 theorem toEnvironment_obs (s₀ : S) (n : ℕ) : (M.toEnvironment s₀).obs n = M.obsKernel s₀ n :=
   rfl
 
-theorem toEnvironment_feedback (s₀ : S) (n : ℕ) :
-    (M.toEnvironment s₀).feedback n = M.feedbackKernel n :=
-  rfl
+theorem feedbackFun_toEnvironment (s₀ : S) (n : ℕ) :
+    feedbackFun (M.toEnvironment s₀) n = M.rewardFun n :=
+  feedbackFun_detEnvironment n
 
 end TimeVaryingMDP
 
@@ -148,6 +152,47 @@ theorem toAlgorithm_policy_apply (n : ℕ) (h : Hist S A ℝ n) (s : S) :
   rfl
 
 end HistoryPolicy
+
+/-! ### The value over random runs -/
+
+namespace TimeVaryingMDP
+
+variable (M : TimeVaryingMDP S A)
+
+/-- **D17. The value over random runs.**
+
+In words. Play the policy in the world again and again from `s₀`, add up the discounted rewards
+of each run, and take the average over all runs.
+
+Formula. `V^π_runs(s₀) = E[∑_t γ^t R_t]`, the expectation under LML's trajectory measure.
+
+Source. Slide 64 of Lecture 1, `V^π(s) = E^π[∑_i γ^i R_{i+t} | S_t = s]`. Book Section 1.1. -/
+def runValue (π : HistoryPolicy S A) (s₀ : S) : ℝ :=
+  ∫ ω, ∑' t, (M.γ : ℝ) ^ t * IT.feedback t ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀))
+
+/-- **L26. Rewards are what the world pays.**
+
+In words. Along almost every random run, the reward of each round is the reward of its state
+and its action.
+
+Formula. `R_t = r_t(S_t, A_t)` almost surely, for every time `t`.
+
+Source. Our own step, from LML's `IsDeterministicEnv.feedback_ae_eq`. -/
+theorem feedback_ae_eq (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
+    ∀ᵐ ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)),
+      IT.feedback t ω = M.r t (IT.obs t ω) (IT.action t ω) := by
+  filter_upwards [IsDeterministicEnv.feedback_ae_eq
+    (IT.isAlgEnvSeq_trajMeasure π.toAlgorithm (M.toEnvironment s₀)) t] with ω hω
+  exact hω.trans (congrFun (M.feedbackFun_toEnvironment s₀ t) _)
+
+/-- **L26.** Along almost every random run, every reward is bounded by `R`. -/
+theorem abs_feedback_le (π : HistoryPolicy S A) (s₀ : S) (t : ℕ) :
+    ∀ᵐ ω ∂(trajMeasure π.toAlgorithm (M.toEnvironment s₀)), |IT.feedback t ω| ≤ M.R := by
+  filter_upwards [M.feedback_ae_eq π s₀ t] with ω hω
+  rw [hω]
+  exact M.abs_r_le t _ _
+
+end TimeVaryingMDP
 
 end World
 
